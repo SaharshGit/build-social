@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from buildsocial.db.models import Brand, Conversation, Message, Post, Run
+from buildsocial.db.models import Asset, AssetKind, Brand, Conversation, Message, Post, Run
 from buildsocial.schemas import BrandProfile, ContentPlan, PostDraft, Review
 
 
@@ -93,6 +93,37 @@ class PostSummary(BaseModel):
                    revisions=len(p.history), created_at=p.created_at, decided_at=p.decided_at)
 
 
+class PostImageOut(BaseModel):
+    """A single-image post's designed image: where to get it, how it was made, what the checks found."""
+
+    url: str  # GET it here (the version is in the query so a new image isn't served from the browser cache)
+    version: int
+    layout: str | None = None
+    width: int | None = None
+    height: int | None = None
+    status: str | None = None  # "ok", or "needs_attention" (a check still fails: look at it)
+    headline_px: float | None = None
+    checks: list[dict[str, Any]] = []   # measured checks: name, passed, detail
+    visual: dict[str, Any] | None = None  # the model's judgement: checks + the words it read
+    words: dict[str, Any] | None = None
+    attempts: list[dict[str, Any]] = []
+    skipped_photos: list[dict[str, Any]] = []
+    error: str | None = None  # making it failed (an earlier image, if any, is still served)
+
+    @classmethod
+    def from_row(cls, p: Post) -> "PostImageOut | None":
+        img = p.image
+        if not img:
+            return None
+        has_file = bool(img.get("key"))
+        return cls(url=f"/posts/{p.id}/image?v={img.get('version', 0)}" if has_file else "",
+                   version=img.get("version", 0), layout=img.get("layout"), width=img.get("width"),
+                   height=img.get("height"), status=img.get("status"), headline_px=img.get("headline_px"),
+                   checks=img.get("checks", []), visual=img.get("visual"), words=img.get("words"),
+                   attempts=img.get("attempts", []), skipped_photos=img.get("skipped_photos", []),
+                   error=img.get("error"))
+
+
 class PostOut(BaseModel):
     """One post in full: what a reviewer needs to decide."""
 
@@ -112,6 +143,7 @@ class PostOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     decided_at: datetime | None
+    image: PostImageOut | None = None  # single_image posts: the designed image
 
     @classmethod
     def from_row(cls, p: Post) -> "PostOut":
@@ -120,7 +152,7 @@ class PostOut(BaseModel):
                    topic=p.topic, full_text=draft.full_text, draft=draft, review=Review.model_validate(p.review),
                    plan=ContentPlan.model_validate(p.plan), facts=p.facts, history=p.history,
                    feedback=p.feedback, created_at=p.created_at, updated_at=p.updated_at,
-                   decided_at=p.decided_at)
+                   decided_at=p.decided_at, image=PostImageOut.from_row(p))
 
 
 class DecisionIn(BaseModel):
@@ -171,6 +203,9 @@ class ConversationIn(BaseModel):
 
 class MessageIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
+    # Images attached to this message (asset ids, e.g. uploaded "for one post"). A post created from it
+    # is built around them.
+    photo_ids: list[uuid.UUID] = Field(default_factory=list, max_length=4)
 
 
 class ChatTurnOut(BaseModel):
@@ -178,3 +213,38 @@ class ChatTurnOut(BaseModel):
 
     user: MessageOut
     assistant: MessageOut
+
+
+class AssetOut(BaseModel):
+    """An uploaded image. `url` serves the file through the API (the bucket itself stays private)."""
+
+    id: uuid.UUID
+    brand_id: uuid.UUID
+    kind: AssetKind
+    url: str
+    content_type: str
+    size_bytes: int
+    width: int | None
+    height: int | None
+    original_name: str | None
+    product: str | None
+    description: str | None
+    analysis: dict[str, Any] | None  # the photo reader's findings (colours, text_space, issues...) or {"error"}
+    in_library: bool
+    created_at: datetime
+
+    @classmethod
+    def from_row(cls, a: Asset) -> "AssetOut":
+        return cls(id=a.id, brand_id=a.brand_id, kind=AssetKind(a.kind), url=f"/assets/{a.id}/file",
+                   content_type=a.content_type, size_bytes=a.size_bytes, width=a.width, height=a.height,
+                   original_name=a.original_name, product=a.product, description=a.description,
+                   analysis=a.analysis, in_library=a.in_library, created_at=a.created_at)
+
+
+class AssetUpdate(BaseModel):
+    """Change what an image is. Only the fields sent are changed; send product: null to unlink it."""
+
+    kind: AssetKind | None = None
+    product: str | None = None
+    description: str | None = Field(default=None, max_length=2000)
+    in_library: bool | None = None
