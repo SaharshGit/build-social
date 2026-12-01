@@ -137,6 +137,13 @@ def main(argv: list[str] | None = None) -> int:
     evv.add_argument("--label", default="run")
     evv.add_argument("--concurrency", type=int, default=4)
 
+    evi = commands.add_parser("eval-images", help="score the image step on fixed words and test photos")
+    evi.add_argument("--cases", type=Path, default=Path("evals/image_cases.yaml"))
+    evi.add_argument("--only", nargs="+", help="run only these case ids")
+    evi.add_argument("--label", default="run")
+    evi.add_argument("--make-readings", action="store_true",
+                     help="(re)read the test photos with the photo reader (about INR 0.1 each), then stop")
+
     cmp = commands.add_parser("eval-compare", help="compare two saved eval runs")
     cmp.add_argument("a", help="saved run: storage key (evals/results/...json) or local path")
     cmp.add_argument("b", help="saved run: storage key or local path")
@@ -177,8 +184,19 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(run_reviewer_evals(args))
         if args.command == "eval-revisions":
             return asyncio.run(run_revision_evals(args))
+        if args.command == "eval-images":
+            return asyncio.run(run_image_evals(args))
         if args.command == "eval-compare":
-            print(evals.compare(read_saved(args.a), read_saved(args.b)))
+            a, b = read_saved(args.a), read_saved(args.b)
+            kinds = {json.loads(t).get("kind", "posts") for t in (a, b)}
+            if len(kinds) > 1:
+                raise RuntimeError("those two runs are different kinds of eval (posts vs images)")
+            if kinds == {"images"}:
+                from buildsocial import image_evals
+
+                print(image_evals.compare(a, b))
+            else:
+                print(evals.compare(a, b))
             return 0
         brand, brief = load_brand(args.brand), make_brief(args)
         if args.command == "run":
@@ -468,6 +486,40 @@ async def run_revision_evals(args: argparse.Namespace) -> int:
     print(rev.format_results(results))
     key = rev.save_results(results, args.label, store())
     print(f"\nSaved: {store().location(key)}", file=sys.stderr)
+    return 0
+
+
+async def run_image_evals(args: argparse.Namespace) -> int:
+    from buildsocial import image_evals as ie
+
+    data = ie.load(args.cases, args.only)
+    if args.make_readings:
+        for name, photo in data.photos.items():
+            tracer = new_tracer(args, f"evalphoto_{name}")
+            try:
+                run = ie.default_runner(tracer)
+                path = await ie.make_reading(name, photo, run)
+            finally:
+                tracer.close()
+            print(f"saved {path}  ({run.steps[0].pricing.currency} {run.steps[0].cost:.4f})", file=sys.stderr)
+        return 0
+    from buildsocial.harness.llm.registry import get_client
+    from buildsocial.pipeline import default_pricing
+
+    missing = [n for n in data.photos if not ie.reading_path(n).exists()]
+    if missing:
+        print(f"Missing photo readings {missing}: run with --make-readings first.", file=sys.stderr)
+        return 1
+    print(f"Running {len(data.cases)} image case(s), one at a time...", file=sys.stderr)
+    results, images = await ie.run_eval(
+        data, client_for=get_client, pricing_for=default_pricing,
+        tracer_for=lambda case: new_tracer(args, f"evalimage_{case.id}"),
+        on_case=lambda r: print(f"  {r.id}: {'error' if r.error else r.status} ({r.seconds:.0f}s)", file=sys.stderr))
+    print(ie.format_results(results))
+    key = ie.save_results(results, images, args.label, store())
+    sheet = ie.save_contact_sheet(ie.contact_sheet(results, images, args.label, key), key)
+    print(f"\nSaved: {store().location(key)} (and the PNGs beside it)", file=sys.stderr)
+    print(f"Contact sheet (open in a browser): {sheet.resolve()}", file=sys.stderr)
     return 0
 
 

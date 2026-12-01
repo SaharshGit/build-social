@@ -1,0 +1,73 @@
+# Image eval cases: the image step only (design -> render -> checks), from FIXED words, so every run
+# designs the same thing and runs can be compared. No research or writing is re-run.
+#
+# photos:  test photos (see evals/photos/ATTRIBUTION.md). Their photo-reader output is saved once in
+#          evals/photos/readings/<name>.json (--make-readings), so runs don't pay to read them again.
+# library: photos in the brand's library for this case. attached: photos the person attached to the post.
+# Words follow the content rules: headline at most 40 characters, subline at most 90 (or none).
+#
+# Run:      uv run buildsocial eval-images --label baseline
+# Compare:  uv run buildsocial eval-compare <saved run A> <saved run B>
+
+photos:
+  iced-drink:
+    file: evals/photos/iced-drink.jpg
+    brand: examples/brew-house.yaml
+    kind: product
+    product: Masala Chai Cold Brew   # stands in for the cafe's own photo of it
+  chai-glass:
+    file: evals/photos/chai-glass.jpg
+    brand: examples/brew-house.yaml
+    kind: lifestyle                  # hot chai: not the cold brew
+
+cases:
+  - id: brewhouse-library
+    brand: examples/brew-house.yaml
+    brief: {topic: "new Masala Chai Cold Brew", platform: instagram, format: single_image, goal: sales}
+    headline: "Chai, but make it cold"
+    subline: "Masala Chai Cold Brew. New on the menu."
+    library: [iced-drink, chai-glass]
+
+  - id: brewhouse-attached-iced
+    brand: examples/brew-house.yaml
+    brief: {topic: "new Masala Chai Cold Brew", platform: instagram, format: single_image, goal: sales}
+    headline: "Cold chai weather, anyone?"
+    subline: "Masala Chai Cold Brew, served over ice"
+    attached: [iced-drink]
+
+  - id: brewhouse-attached-chai-hinglish
+    brand: examples/brew-house.yaml
+    brief: {topic: "a rainy evening at the cafe", platform: instagram, format: single_image, goal: engagement}
+    headline: "Baarish wali shaam, chai wala mood"
+    subline: "Andar aao, baarish ko bahar rehne do"
+    attached: [chai-glass]
+
+  - id: brewhouse-no-photos
+    brand: examples/brew-house.yaml
+    brief: {topic: "new Masala Chai Cold Brew", platform: instagram, format: single_image, goal: awareness}
+    headline: "New on the menu: cold chai"
+    subline: "Masala Chai Cold Brew, with no added artificial syrups"
+
+  - id: brewhouse-longest-words
+    brand: examples/brew-house.yaml
+    brief: {topic: "new Masala Chai Cold Brew", platform: instagram, format: single_image, goal: sales}
+    headline: "Masala chai, cold-brewed, served on ice"
+    subline: "Black tea, cardamom, cinnamon and ginger, cold-brewed and served over ice in Indiranagar."
+    library: [iced-drink, chai-glass]
+
+  - id: mamaearth-type-led
+    brand: examples/mamaearth.yaml
+    brief: {topic: "onion hair oil for winter hair care", platform: instagram, format: single_image, goal: engagement}
+    headline: "Winter hair needs a little extra care"
+    subline: "Onion Hair Oil, made with onion oil and Redensyl"
+
+  - id: zerodha-linkedin
+    brand: examples/zerodha.yaml
+    brief: {topic: "how direct mutual funds differ from regular plans", platform: linkedin, format: single_image, goal: awareness}
+    headline: "Direct or regular: same fund, two plans"
+    subline: "A direct plan has no distributor commission, so its expense ratio is lower."
+
+  - id: zerodha-headline-only
+    brand: examples/zerodha.yaml
+    brief: {topic: "what an expense ratio is", platform: instagram, format: single_image, goal: awareness}
+    headline: "What is an expense ratio?"

@@ -46,3 +46,23 @@ products:
     approved_claims:
       - Made with onion oil and Redensyl
       - Toxin-free
+design:   # OUR test assumption, close to the brand's public look; not its real guidelines
+  colors:
+    - {name: Mint mist, hex: "#F1F7F2", role: background}
+    - {name: Deep leaf, hex: "#17382B", role: text}
+    - {name: Teal, hex: "#007A7A", role: accent}
+    - {name: Fresh green, hex: "#6BA539", role: secondary}
+    - {name: Onion purple, hex: "#6E3B6E", role: highlight}
+  fonts:
+    heading: {family: Poppins, weights: [600, 700]}
+    body: {family: Nunito Sans, weights: [400, 600]}
+  art_direction: >
+    Clean, bright and fresh: products on soft natural backgrounds with leaves and real ingredients (onion,
+    aloe, rice). Soft daylight, gentle shadows. Friendly, caring, never clinical.
+  visual_dos:
+    - Plenty of white space
+    - Ingredient shown next to the product when there is a photo
+  visual_donts:
+    - No before/after comparisons
+    - No medical or lab imagery
+    - No ALL CAPS
