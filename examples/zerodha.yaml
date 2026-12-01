@@ -41,3 +41,23 @@ products:
     description: Zerodha's trading platform, on web and mobile.
     approved_claims:
       - Available on web and mobile
+design:   # OUR test assumption, close to the brand's public look; not its real guidelines
+  colors:
+    - {name: White, hex: "#FFFFFF", role: background}
+    - {name: Ink, hex: "#1F2633", role: text}
+    - {name: Kite blue, hex: "#2F6DB8", role: accent}
+    - {name: Cloud, hex: "#EEF3FA", role: secondary}
+    - {name: Signal orange, hex: "#E8590C", role: highlight}
+  fonts:
+    heading: {family: Inter, weights: [600, 700]}
+    body: {family: Inter, weights: [400, 500]}
+  art_direction: >
+    Calm, plain and clear, like a good explainer: flat colour, lots of space, one idea per image. No stock
+    photos of traders or screens, no charts going up.
+  visual_dos:
+    - One clear idea, plainly said
+    - Orange used sparingly, for one small detail at most
+  visual_donts:
+    - No rupee notes, coins or rockets
+    - No arrows or charts that suggest returns
+    - No hype words or ALL CAPS

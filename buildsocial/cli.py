@@ -137,6 +137,13 @@ def main(argv: list[str] | None = None) -> int:
     evv.add_argument("--label", default="run")
     evv.add_argument("--concurrency", type=int, default=4)
 
+    evi = commands.add_parser("eval-images", help="score the image step on fixed words and test photos")
+    evi.add_argument("--cases", type=Path, default=Path("evals/image_cases.yaml"))
+    evi.add_argument("--only", nargs="+", help="run only these case ids")
+    evi.add_argument("--label", default="run")
+    evi.add_argument("--make-readings", action="store_true",
+                     help="(re)read the test photos with the photo reader (about INR 0.1 each), then stop")
+
     cmp = commands.add_parser("eval-compare", help="compare two saved eval runs")
     cmp.add_argument("a", help="saved run: storage key (evals/results/...json) or local path")
     cmp.add_argument("b", help="saved run: storage key or local path")
@@ -177,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
             return asyncio.run(run_reviewer_evals(args))
         if args.command == "eval-revisions":
             return asyncio.run(run_revision_evals(args))
+        if args.command == "eval-images":
+            return asyncio.run(run_image_evals(args))
         if args.command == "eval-compare":
             print(evals.compare(read_saved(args.a), read_saved(args.b)))
             return 0
@@ -469,6 +478,24 @@ async def run_revision_evals(args: argparse.Namespace) -> int:
     key = rev.save_results(results, args.label, store())
     print(f"\nSaved: {store().location(key)}", file=sys.stderr)
     return 0
+
+
+async def run_image_evals(args: argparse.Namespace) -> int:
+    from buildsocial import image_evals as ie
+
+    data = ie.load(args.cases, args.only)
+    if args.make_readings:
+        for name, photo in data.photos.items():
+            tracer = new_tracer(args, f"evalphoto_{name}")
+            try:
+                run = ie.default_runner(tracer)
+                path = await ie.make_reading(name, photo, run)
+            finally:
+                tracer.close()
+            print(f"saved {path}  ({run.steps[0].pricing.currency} {run.steps[0].cost:.4f})", file=sys.stderr)
+        return 0
+    print("Running image evals is step 7b (not built yet). Use --make-readings for now.", file=sys.stderr)
+    return 1
 
 
 async def run_worker(args: argparse.Namespace) -> int:

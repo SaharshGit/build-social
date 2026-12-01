@@ -1,0 +1,29 @@
+{
+  "summary": "A glass of a light brown drink with foam residue on the inside, sitting on a table with a tablecloth.",
+  "subjects": [
+    "glass",
+    "light brown drink",
+    "tablecloth"
+  ],
+  "visible_text": [
+    "SHURUWAT (\"Starters\")"
+  ],
+  "other_brands": [],
+  "colors": [
+    "#c69e7f",
+    "#594635",
+    "#342418",
+    "#eae0cc",
+    "#877057"
+  ],
+  "background": "scene",
+  "lighting": "direct indoor lighting with harsh shadows",
+  "text_space": [],
+  "issues": [
+    "too dark",
+    "low resolution",
+    "unprofessional composition"
+  ],
+  "suggested_kind": "product",
+  "suggested_product": null
+}

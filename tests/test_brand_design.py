@@ -50,6 +50,7 @@ def test_bad_kits_are_rejected(colors, error):
 
 def test_design_and_photos_are_optional():
     profile = yaml.safe_load((EXAMPLES / "mamaearth.yaml").read_text())
+    profile.pop("design")  # a brand that hasn't set up its look & feel yet
     assert BrandProfile.model_validate(profile).design is None
     assert PostBrief(topic="x", platform="instagram").photo_ids == []
 
