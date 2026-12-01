@@ -65,7 +65,8 @@ uv run buildsocial research ...     # research only
 uv run buildsocial trace            # what happened in the last run (prompts, replies, cost)
 uv run buildsocial spend            # recorded LLM cost per model
 uv run buildsocial eval --label my-change          # score 6 fixed cases (frozen research)
-uv run buildsocial eval-compare <a.json> <b.json>  # compare two eval runs
+uv run buildsocial eval-images --label my-change   # score the image step: 8 fixed cases, images + contact sheet
+uv run buildsocial eval-compare <a.json> <b.json>  # compare two eval runs (posts or images)
 ```
 
 ## Tests
@@ -94,13 +95,13 @@ buildsocial/
 └── cli.py       the `buildsocial` command
 migrations/      database schema changes (Alembic)
 examples/        test brand profiles (local test data, see below)
-evals/           eval cases and frozen research
+evals/           eval cases, frozen research, test photos (evals/photos)
 docs/            architecture and roadmap
 ```
 
 ## Notes
 
 - `examples/mamaearth.yaml` and `examples/zerodha.yaml` are local test files built from public information. They aren't affiliated with those companies, and generated posts must not be published. `brew-house.yaml` is fictional.
-- Never commit `.env` or service-account keys. `traces/`, `research_cache/`, `output/` and `evals/results/` are git-ignored.
+- Never commit `.env` or service-account keys. `traces/`, `research_cache/`, `output/`, `evals/results/` and `evals/local/` are git-ignored.
 
 See [docs/ARCHITECTURE_AND_ROADMAP.md](docs/ARCHITECTURE_AND_ROADMAP.md) for the design and what's next.

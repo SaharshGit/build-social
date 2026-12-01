@@ -187,7 +187,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "eval-images":
             return asyncio.run(run_image_evals(args))
         if args.command == "eval-compare":
-            print(evals.compare(read_saved(args.a), read_saved(args.b)))
+            a, b = read_saved(args.a), read_saved(args.b)
+            kinds = {json.loads(t).get("kind", "posts") for t in (a, b)}
+            if len(kinds) > 1:
+                raise RuntimeError("those two runs are different kinds of eval (posts vs images)")
+            if kinds == {"images"}:
+                from buildsocial import image_evals
+
+                print(image_evals.compare(a, b))
+            else:
+                print(evals.compare(a, b))
             return 0
         brand, brief = load_brand(args.brand), make_brief(args)
         if args.command == "run":
@@ -494,8 +503,24 @@ async def run_image_evals(args: argparse.Namespace) -> int:
                 tracer.close()
             print(f"saved {path}  ({run.steps[0].pricing.currency} {run.steps[0].cost:.4f})", file=sys.stderr)
         return 0
-    print("Running image evals is step 7b (not built yet). Use --make-readings for now.", file=sys.stderr)
-    return 1
+    from buildsocial.harness.llm.registry import get_client
+    from buildsocial.pipeline import default_pricing
+
+    missing = [n for n in data.photos if not ie.reading_path(n).exists()]
+    if missing:
+        print(f"Missing photo readings {missing}: run with --make-readings first.", file=sys.stderr)
+        return 1
+    print(f"Running {len(data.cases)} image case(s), one at a time...", file=sys.stderr)
+    results, images = await ie.run_eval(
+        data, client_for=get_client, pricing_for=default_pricing,
+        tracer_for=lambda case: new_tracer(args, f"evalimage_{case.id}"),
+        on_case=lambda r: print(f"  {r.id}: {'error' if r.error else r.status} ({r.seconds:.0f}s)", file=sys.stderr))
+    print(ie.format_results(results))
+    key = ie.save_results(results, images, args.label, store())
+    sheet = ie.save_contact_sheet(ie.contact_sheet(results, images, args.label, key), key)
+    print(f"\nSaved: {store().location(key)} (and the PNGs beside it)", file=sys.stderr)
+    print(f"Contact sheet (open in a browser): {sheet.resolve()}", file=sys.stderr)
+    return 0
 
 
 async def run_worker(args: argparse.Namespace) -> int:
