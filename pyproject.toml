@@ -3,6 +3,8 @@ name = "buildsocial"
 version = "0.1.0"
 description = "BuildSocial: a model-agnostic multi-agent harness for social media content"
 readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 # Dependencies are added one at a time, as each build step needs them.
 dependencies = [

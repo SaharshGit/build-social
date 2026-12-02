@@ -105,3 +105,11 @@ docs/            architecture and roadmap
 - Never commit `.env` or service-account keys. `traces/`, `research_cache/`, `output/`, `evals/results/` and `evals/local/` are git-ignored.
 
 See [docs/ARCHITECTURE_AND_ROADMAP.md](docs/ARCHITECTURE_AND_ROADMAP.md) for the design and what's next.
+
+## Licence
+
+BuildSocial is free software under the [GNU Affero General Public License v3.0 or later](LICENSE)
+(`AGPL-3.0-or-later`). You may use, change and share it; if you run a changed version as a service for
+others, you must offer them its source code under the same licence.
+
+Copyright (C) 2026 Saharsh
