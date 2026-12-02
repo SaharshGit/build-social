@@ -112,8 +112,9 @@ def measure_photos(store: Storage, cands: Candidates, brief: PostBrief, draft: P
         return {}
     canvas = canvas_for(brief.platform, brief.format)
     has_subline = bool(draft.image_text and draft.image_text.subline)
+    usable = [a for a in cands.assets if not cands.attached or str(a.id) in cands.attached]  # attached: only it
     return {str(a.id): text_spots(_image(store, a, PHOTO_PX).data, canvas, profile.design, has_subline, boxes)
-            for a in cands.assets}
+            for a in usable}  # about 0.65 s a photo
 
 
 def option_from(a: Asset, attached: bool, spots: list[TextSpot], profile: BrandProfile) -> PhotoOption:

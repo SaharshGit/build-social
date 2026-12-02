@@ -125,9 +125,9 @@ def _measure(page: PILImage.Image, edges: PILImage.Image, band: Box, boxes: dict
              color: str, has_subline: bool) -> tuple[float, float, bool]:
     """(worst edge share, worst contrast vs its own limit as a ratio, passes) for one text area."""
     max_edges = MAX_EDGE_SHARE * EDGE_MARGIN
-    if boxes:  # exactly the text boxes the checks will measure, each against its own limit
-        parts = [(b, TYPE.contrast_large if name == "headline" else TYPE.contrast_normal)
-                 for name, b in boxes.items() if b.width > 4 and b.height > 4]
+    parts = [(b, TYPE.contrast_large if name == "headline" else TYPE.contrast_normal)
+             for name, b in (boxes or {}).items() if b.width > 4 and b.height > 4]
+    if parts:  # exactly the text boxes the checks will measure, each against its own limit
         worst_e = max(edge_share(edges, b) for b, _ in parts)
         if worst_e > max_edges:
             return worst_e, 0.0, False
@@ -148,11 +148,17 @@ def text_spots(photo_bytes: bytes, canvas: CanvasSpec, design: BrandDesign, has_
     with PILImage.open(BytesIO(photo_bytes)) as im:
         photo = im.convert("RGB")
     spots: list[TextSpot] = []
-    seen: dict[tuple, PILImage.Image] = {}  # focus values that give the same crop are measured once
+    seen: dict[tuple, PILImage.Image] = {}  # edge maps, by crop
+    done: dict[tuple, TextSpot | None] = {}  # results, by crop and area: focus values that crop alike are measured once
     for focus in FOCUS_CSS:
         page = cover(photo, canvas, focus, bg)
         key = page.resize((32, 40)).tobytes()
         for area in ("top", "bottom"):
+            if (key, area) in done:
+                same = done[(key, area)]
+                if same:
+                    spots.append(TextSpot(area, focus, same.text_hex, same.scrim, same.contrast, same.edges))
+                continue
             band = text_band(canvas, area)
             found = None
             for color in (text, bg):  # the kit's own text colour first
@@ -169,6 +175,7 @@ def text_spots(photo_bytes: bytes, canvas: CanvasSpec, design: BrandDesign, has_
                         break
                 if found:
                     break
+            done[(key, area)] = found
             if found:
                 spots.append(found)
     return spots
