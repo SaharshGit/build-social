@@ -15,11 +15,27 @@ from dataclasses import dataclass, field
 from html import escape
 from typing import Literal
 
-from buildsocial.design_specs import LOGO, TYPE, CanvasSpec
+from buildsocial.design_specs import LOGO, TYPE, Box, CanvasSpec
 from buildsocial.schemas import BrandDesign, contrast_ratio
 
 Layout = Literal["photo", "split", "framed", "type_led"]
 LAYOUTS: tuple[Layout, ...] = ("photo", "split", "framed", "type_led")
+
+# Where to keep the subject in view when the photo is cropped to the layout (CSS object-position).
+Focus = Literal["center", "top", "bottom", "left", "right"]
+FOCUS_CSS: dict[str, str] = {"center": "center center", "top": "center 20%", "bottom": "center 80%",
+                             "left": "20% center", "right": "80% center"}
+
+FRAMED_LOGO_ROW = 72    # framed: room kept for the logo under the subline
+SCRIM_ALPHA = 0xE6       # the photo layout's fade: this opacity at the edge...
+SCRIM_SHARE = 0.55       # ...falling to nothing over this share of the height
+
+
+def text_band(canvas: CanvasSpec, area: Literal["top", "bottom"]) -> Box:
+    """The photo layout's text block: where the headline and subline can sit (the measuring uses it too)."""
+    s, band = canvas.safe, round(canvas.height * 0.36)
+    top = s.top + 40 if area == "top" else s.bottom - 100 - band
+    return Box(s.left, top, s.right, top + band)
 
 
 @dataclass
@@ -47,6 +63,7 @@ class PageSpec:
     photo_focus: str = "center"  # CSS object-position, e.g. "center bottom": keeps the product in view
     field_role: Literal["background", "text", "accent", "secondary", "highlight"] = "accent"  # type_led field
     scrim: bool = False  # photo layout: a soft kit-colour gradient behind the text when contrast needs it
+    photo_text: str | None = None  # photo layout: the kit colour measured to read on the photo (default: text)
     extra_css: list[str] = field(default_factory=list)
 
 
@@ -66,7 +83,14 @@ def colors(spec: PageSpec) -> tuple[str, str]:
         field_color = d.color(spec.field_role)
         page_bg = field_color.hex if field_color else bg
         return page_bg, readable_on(page_bg, d)
-    return bg, text  # photo: the design step picks a photo whose calm area suits the kit's text colour
+    return bg, spec.photo_text or text  # photo: the colour measured to read on this photo's text area
+
+
+def scrim_color(spec: PageSpec) -> str:
+    """The fade behind text on a photo: the kit's dark/light colour opposite the text, so it helps contrast."""
+    d = spec.design
+    bg, text = d.color("background").hex, d.color("text").hex
+    return text if colors(spec)[1].lower() == bg.lower() else bg
 
 
 def build_html(spec: PageSpec, font_css: str) -> str:
@@ -82,7 +106,9 @@ def build_html(spec: PageSpec, font_css: str) -> str:
         if spec.photo is None:
             raise ValueError("the photo layout needs a photo")
         scrim_side = "to bottom" if spec.text_area == "top" else "to top"
-        scrim = (f'<div class="scrim" style="background: linear-gradient({scrim_side}, {bg}e6 0%, {bg}00 100%)"></div>'
+        fade = scrim_color(spec)
+        scrim = (f'<div class="scrim" style="background: linear-gradient({scrim_side}, {fade}{SCRIM_ALPHA:02x} 0%, '
+                 f'{fade}00 100%)"></div>'
                  if spec.scrim else "")
         inner = (f'<img class="photo full" src="{spec.photo.uri()}" style="object-position: {escape(spec.photo_focus)}" alt="">'
                  f"{scrim}")
@@ -101,10 +127,16 @@ def build_html(spec: PageSpec, font_css: str) -> str:
 
     # Where the text block sits, per layout (inside the safe box).
     split_line = round(c.height * 0.58)
+    # framed: the photo sits under the headline; with a subline below it, the photo is shortened so up to three
+    # subline lines and the logo row always fit inside the safe box.
+    framed_top = s.top + 40 + round(c.height * 0.24) + 40
+    sub_line = round((TYPE.subline_px[0] + 4) * 1.3)
+    framed_h = round(s.width * 0.75)
+    if spec.subline:
+        framed_h = min(framed_h, s.bottom - FRAMED_LOGO_ROW - 3 * sub_line - 8 - framed_top)
     if spec.layout == "photo":
-        band = round(c.height * 0.36)
-        top = s.top + 40 if spec.text_area == "top" else s.bottom - 100 - band
-        hbox = f"top:{top}px; height:{band}px;"
+        band = text_band(c, spec.text_area)
+        hbox = f"top:{band.top}px; height:{band.height}px;"
     elif spec.layout == "split":
         hbox = f"top:{split_line + 56}px; height:{s.bottom - split_line - 56 - 110}px;"
     elif spec.layout == "framed":
@@ -123,8 +155,8 @@ def build_html(spec: PageSpec, font_css: str) -> str:
     sub = f'<p id="subline">{escape(spec.subline)}</p>' if spec.subline else ""
     below = ""
     if spec.layout == "framed" and sub:  # framed: the subline sits under the photo, not with the headline
-        photo_bottom = s.top + 40 + round(c.height * 0.24) + 40 + round(s.width * 0.75)
-        below = f'<div style="position:absolute; left:{s.left}px; width:{s.width}px; top:{photo_bottom + 8}px">{sub}</div>'
+        below = (f'<div style="position:absolute; left:{s.left}px; width:{s.width}px; '
+                 f'top:{framed_top + framed_h + 8}px">{sub}</div>')
         sub = ""
     css = f"""
 {font_css}
@@ -135,9 +167,8 @@ body {{ background: {page_bg}; color: {text_color}; font-family: '{body.family}'
 .photo {{ position: absolute; object-fit: cover; display: block; }}
 .photo.full {{ inset: 0; width: 100%; height: 100%; }}
 .photo.split {{ left: 0; top: 0; width: 100%; height: {split_line}px; }}
-.photo.framed {{ left: {s.left}px; width: {s.width}px; top: {s.top + 40 + round(c.height * 0.24) + 40}px;
-                 height: {round(s.width * 0.75)}px; }}
-.scrim {{ position: absolute; left: 0; right: 0; height: 55%; {'top: 0' if spec.text_area == 'top' else 'bottom: 0'}; }}
+.photo.framed {{ left: {s.left}px; width: {s.width}px; top: {framed_top}px; height: {framed_h}px; }}
+.scrim {{ position: absolute; left: 0; right: 0; height: {SCRIM_SHARE:.0%}; {'top: 0' if spec.text_area == 'top' else 'bottom: 0'}; }}
 #hbox {{ position: absolute; left: {s.left}px; width: {s.width}px; {hbox} display: flex; flex-direction: column;
          justify-content: {'flex-end' if spec.layout == 'photo' and spec.text_area == 'bottom'
                            else 'center' if spec.layout == 'type_led' else 'flex-start'}; }}

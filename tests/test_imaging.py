@@ -36,7 +36,8 @@ class FakeRenderer:
     """Stands in for the browser: a flat page in the layout's own background colour, text boxes inside the safe box."""
 
     def __init__(self):
-        self.rendered = []
+        self.rendered = []  # the designs rendered, by layout
+        self.blank = 0      # blank-page renders that find where the words sit (design.text_boxes)
 
     async def __aenter__(self):
         return self
@@ -45,7 +46,10 @@ class FakeRenderer:
         return None
 
     async def render(self, spec, font_css):
-        self.rendered.append(spec.layout)
+        if spec.layout == "photo" and spec.photo and PILImage.open(BytesIO(spec.photo.data)).size == (64, 80):
+            self.blank += 1
+        else:
+            self.rendered.append(spec.layout)
         out = BytesIO()
         PILImage.new("RGB", (1080, 1350), colors(spec)[0]).save(out, "PNG")
         return Rendered(png=out.getvalue(), background_png=out.getvalue(), headline_px=100, headline_lines=2,
@@ -229,3 +233,64 @@ def test_visual_result_orders_the_checks_and_compares_the_words():
     assert not words["passed"] and "subline reads" in words["reason"]
     ok = visual_result(VisualVerdict.model_validate_json(verdict(HEADLINE.upper(), SUBLINE)), HEADLINE, SUBLINE)
     assert next(c for c in ok["checks"] if c["name"] == "words_exact")["passed"]  # case doesn't matter
+
+
+# --- text on a photo: only where measured; retries without photos change colour ----------------------
+
+
+def light_wall() -> bytes:
+    out = BytesIO()
+    PILImage.new("RGB", (1080, 1350), (236, 228, 214)).save(out, "JPEG")
+    return out.getvalue()
+
+
+async def test_text_on_a_photo_uses_the_measured_place_and_colour(db_maker):
+    org, brand, rows, store = await setup(db_maker)
+    store.write_bytes(rows[0].key, light_wall(), "image/jpeg")  # plain: text reads anywhere on it
+    pid = str(rows[0].id)
+    wrong = design(layout="photo", photo_id=pid, text_area="top", focus="center", scrim=True)  # asks for a fade
+    models = Models(designer=[wrong], visual_check=[verdict()])
+    renderer = FakeRenderer()
+    image = await make(db_maker, org, brand, models, store, renderer=renderer)
+
+    assert image["layout"] == "photo" and image["text_on_photo"] == {pid: 10}  # 5 focuses x top/bottom
+    assert image["choice"]["scrim"] is False  # code decides: this place needs no fade
+    assert "text on the photo (photo layout): top (focus center or top or bottom or left or right; text in Espresso)" \
+        in models.llms["designer"].sent[0][-1].content
+
+
+async def test_text_is_never_put_where_it_was_measured_not_to_read(db_maker):
+    org, brand, rows, store = await setup(db_maker)
+    busy = PILImage.new("RGB", (1080, 1350))
+    for x in range(0, 1080, 12):
+        PILImage.Image.paste(busy, (0, 0, 0) if x % 24 else (255, 255, 255), (x, 0, x + 12, 1350))
+    out = BytesIO()
+    busy.save(out, "JPEG")
+    store.write_bytes(rows[0].key, out.getvalue(), "image/jpeg")
+    pid = str(rows[0].id)
+    models = Models(designer=[design(layout="photo", photo_id=pid, text_area="top"), design(layout="framed", photo_id=pid)],
+                    visual_check=[verdict()])
+    renderer = FakeRenderer()
+    image = await make(db_maker, org, brand, models, store, renderer=renderer)
+    assert renderer.rendered == ["framed"]  # the photo-layout choice was refused before anything was rendered
+    assert renderer.blank == 2  # the words were placed once per area to measure the photo
+    assert "doesn't read anywhere on this photo" in models.llms["designer"].sent[1][-1].content
+
+
+async def test_another_layout_without_photos_changes_the_colour(db_maker):
+    org, brand, rows, store = await setup(db_maker, with_photo=False)
+    first = await make(db_maker, org, brand, Models(designer=[design(layout="type_led", field_role="accent")],
+                                                    visual_check=[verdict()]), store)
+    models = Models(designer=[design(layout="type_led", field_role="accent"), design(layout="type_led", field_role="background")],
+                    visual_check=[verdict()])
+    second = await make(db_maker, org, brand, models, store, previous=first, other_layout=True)
+    assert (second["layout"], second["choice"]["field_role"], second["version"]) == ("type_led", "background", 2)
+    assert "'accent' just failed; choose one of" in models.llms["designer"].sent[1][-1].content
+
+
+async def test_the_visual_check_is_told_which_kit_colours_the_layout_uses(db_maker):
+    org, brand, rows, store = await setup(db_maker)
+    models = Models(designer=[design(layout="framed", photo_id=str(rows[0].id))], visual_check=[verdict()])
+    await make(db_maker, org, brand, models, store)
+    sent = models.llms["visual_check"].sent[0][-1].content
+    assert "Colours this layout uses on purpose (both from the kit): page Espresso #2E1D14, text Oat cream #F3EADB" in sent

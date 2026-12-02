@@ -10,16 +10,20 @@ Photo rules (code, not model):
 
 import uuid
 from dataclasses import dataclass, field
+from io import BytesIO
+
+from PIL import Image as PILImage
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from buildsocial.agents.designer import FOCUS_CSS, DesignChoice, DesignInput, PhotoOption
+from buildsocial.agents.designer import FOCUS_CSS, DesignChoice, DesignerAgent, DesignInput, PhotoOption, TextSpotOption
 from buildsocial.db import assets as asset_ops
 from buildsocial.db.models import Asset, AssetKind, Brand, Organization
-from buildsocial.design_specs import canvas_for
+from buildsocial.design_specs import Box, canvas_for
 from buildsocial.harness.storage import Storage
 from buildsocial.images import for_model
 from buildsocial.render.layouts import Image, PageSpec
+from buildsocial.render.photo_space import TextBoxes, TextSpot, describe, text_spots
 from buildsocial.schemas import BrandProfile, PostBrief, PostDraft
 
 MAX_OPTIONS = 6  # photos the design agent sees
@@ -78,34 +82,90 @@ async def candidates(db: AsyncSession, org: Organization, brand: Brand, brief: P
     return out
 
 
-def option_from(a: Asset, attached: bool) -> PhotoOption:
+Spots = dict[str, list[TextSpot]]  # asset id -> where text reads on it in the photo layout
+
+
+def blank_photo_spec(profile: BrandProfile, brief: PostBrief, draft: PostDraft, area: str) -> PageSpec:
+    """The photo layout on a plain page: rendered once per area to learn where the words will sit and how
+    big they will be (that depends on the words, fonts and layout, never on the photo)."""
+    out = BytesIO()
+    PILImage.new("RGB", (64, 80), profile.design.color("background").hex).save(out, "PNG")
+    return PageSpec(layout="photo", headline=draft.image_text.headline, subline=draft.image_text.subline,
+                    brand_name=profile.name, design=profile.design, canvas=canvas_for(brief.platform, brief.format),
+                    photo=Image(out.getvalue(), "image/png"), text_area=area)
+
+
+async def text_boxes(renderer, font_css: str, profile: BrandProfile, brief: PostBrief, draft: PostDraft) -> TextBoxes:
+    """Where the headline and subline sit in the photo layout, for each text area (two quick renders)."""
+    boxes: TextBoxes = {}
+    for area in ("top", "bottom"):
+        out = await renderer.render(blank_photo_spec(profile, brief, draft, area), font_css)
+        boxes[area] = {name: Box(round(b["left"]), round(b["top"]), round(b["right"]), round(b["bottom"]))
+                       for name in ("headline", "subline") if (b := out.boxes.get(name))}
+    return boxes
+
+
+def measure_photos(store: Storage, cands: Candidates, brief: PostBrief, draft: PostDraft,
+                   profile: BrandProfile, boxes: TextBoxes | None = None) -> Spots:
+    """Where text can go on each candidate photo, measured on the post's own crop (render/photo_space.py)."""
+    if profile.design is None:
+        return {}
+    canvas = canvas_for(brief.platform, brief.format)
+    has_subline = bool(draft.image_text and draft.image_text.subline)
+    return {str(a.id): text_spots(_image(store, a, PHOTO_PX).data, canvas, profile.design, has_subline, boxes)
+            for a in cands.assets}
+
+
+def option_from(a: Asset, attached: bool, spots: list[TextSpot], profile: BrandProfile) -> PhotoOption:
     an = _analysis(a)
     return PhotoOption(
         id=str(a.id), product=a.product or an.get("suggested_product"), description=a.description,
-        text_space=list(an.get("text_space") or []), background=an.get("background"), lighting=an.get("lighting"),
+        text_space=list(an.get("text_space") or []),
+        text_spots=[TextSpotOption(area=s.area, focus=s.focus, text_hex=s.text_hex, scrim=s.scrim) for s in spots],
+        text_on_photo=describe(spots, profile.design) if profile.design else "",
+        background=an.get("background"), lighting=an.get("lighting"),
         colors=list(an.get("colors") or []), issues=list(an.get("issues") or []), attached=attached)
 
 
-def design_input(brand: Brand, brief: PostBrief, draft: PostDraft, cands: Candidates) -> DesignInput:
+def design_input(brand: Brand, brief: PostBrief, draft: PostDraft, cands: Candidates,
+                 spots: Spots | None = None) -> DesignInput:
     reading = (brand.style or {}).get("reading")
+    profile = BrandProfile.model_validate(brand.profile)
     return DesignInput(
-        brand=BrandProfile.model_validate(brand.profile), brief=brief,
+        brand=profile, brief=brief,
         headline=draft.image_text.headline if draft.image_text else "",
         subline=draft.image_text.subline if draft.image_text else None,
         platform=brief.platform,
-        photos=[option_from(a, str(a.id) in cands.attached) for a in cands.assets], style=reading)
+        photos=[option_from(a, str(a.id) in cands.attached, (spots or {}).get(str(a.id), []), profile)
+                for a in cands.assets],
+        style=reading)
+
+
+def spot_for(choice: DesignChoice, spots: Spots | None) -> TextSpot | None:
+    """The measured place a photo-layout choice uses (None for other layouts or an unmeasured one)."""
+    if choice.layout != "photo" or choice.photo_id is None:
+        return None
+    return next((s for s in (spots or {}).get(choice.photo_id, [])
+                 if s.area == choice.text_area and s.focus == choice.focus), None)
+
+
+def settle(choice: DesignChoice, spots: Spots | None) -> DesignChoice:
+    """Code's part of the choice: the fade is on exactly when the measured place needs it."""
+    spot = spot_for(choice, spots)
+    return choice.model_copy(update={"scrim": bool(spot and spot.scrim)})
 
 
 def fallback_choice(inp: DesignInput) -> DesignChoice:
     """A safe design without the agent: the attached or best-matching photo with the text beside it
     (split), or a plain colour field when there is no photo. Never puts text on a photo."""
-    d = inp.brand.design
     note = "chosen by rule: the design agent wasn't used"
     if inp.photos:
         photo = next((p for p in inp.photos if p.attached), inp.photos[0])
         return DesignChoice(directions=[note], rationale=note, layout="split", photo_id=photo.id, text_area=None,
                             focus="center", field_role=None, scrim=False)
-    role = "accent" if d and d.color("accent") else "background"
+    readable = DesignerAgent.readable_fields(inp)
+    order = [r for r in ("accent", "background", "secondary", "highlight") if r in readable] or ["background"]
+    role = next((r for r in order if r != inp.avoid_field_role), order[0])  # a retry: a different colour if any
     return DesignChoice(directions=[note], rationale=note, layout="type_led", photo_id=None, text_area=None,
                         focus="center", field_role=role, scrim=False)
 
@@ -119,7 +179,7 @@ def _image(store: Storage, a: Asset, max_side: int | None) -> Image:
 
 
 async def page_spec(db: AsyncSession, store: Storage, org: Organization, brand: Brand, brief: PostBrief,
-                    draft: PostDraft, choice: DesignChoice, cands: Candidates) -> PageSpec:
+                    draft: PostDraft, choice: DesignChoice, cands: Candidates, spots: Spots | None = None) -> PageSpec:
     """The page to render: the approved words, the brand's kit and logo, and the agent's choices."""
     profile = BrandProfile.model_validate(brand.profile)
     if profile.design is None or draft.image_text is None:
@@ -139,4 +199,5 @@ async def page_spec(db: AsyncSession, store: Storage, org: Organization, brand: 
         layout=choice.layout, headline=draft.image_text.headline, subline=draft.image_text.subline,
         brand_name=profile.name, design=profile.design, canvas=canvas_for(brief.platform, brief.format),
         photo=photo, logo=logo, text_area=choice.text_area or "top", photo_focus=FOCUS_CSS[choice.focus],
-        field_role=choice.field_role or "accent", scrim=choice.scrim)
+        field_role=choice.field_role or "accent", scrim=choice.scrim,
+        photo_text=spot.text_hex if (spot := spot_for(choice, spots)) else None)

@@ -19,6 +19,11 @@ photos:
     file: evals/photos/chai-glass.jpg
     brand: examples/brew-house.yaml
     kind: lifestyle                  # hot chai: not the cold brew
+  iced-coffee-white:
+    file: evals/photos/iced-coffee-white.jpg
+    brand: examples/brew-house.yaml
+    kind: product
+    product: Masala Chai Cold Brew   # a plain white packshot with space above the glass (low resolution)
 
 cases:
   - id: brewhouse-library
@@ -41,6 +46,13 @@ cases:
     headline: "Baarish wali shaam, chai wala mood"
     subline: "Andar aao, baarish ko bahar rehne do"
     attached: [chai-glass]
+
+  - id: brewhouse-attached-packshot   # plain space above the glass: text on the photo can work here
+    brand: examples/brew-house.yaml
+    brief: {topic: "new Masala Chai Cold Brew", platform: instagram, format: single_image, goal: sales}
+    headline: "Chai, but make it cold"
+    subline: "Masala Chai Cold Brew. New on the menu."
+    attached: [iced-coffee-white]
 
   - id: brewhouse-no-photos
     brand: examples/brew-house.yaml

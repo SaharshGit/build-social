@@ -153,6 +153,7 @@ class ImageCaseResult(BaseModel):
     photo: str | None = None          # test photo name in the kept image, if any
     attempts: list[Attempt] = []
     design_agent_failures: int = 0    # attempts where the design agent failed and a rule chose instead
+    text_on_photo_offered: bool = False  # some photo had a measured place for text in the photo layout
     failed_checks: list[str] = []     # on the kept image: "name: why"
     visual_error: str | None = None   # the visual check model couldn't run
     headline_px: int | None = None
@@ -230,6 +231,7 @@ async def run_case(
         photo=names.get(image["photo_ids"][0]) if image["photo_ids"] else None,
         attempts=[Attempt(layout=a["layout"], problems=a["problems"]) for a in image["attempts"] if "layout" in a],
         design_agent_failures=sum(1 for a in image["attempts"] if "problem" in a),
+        text_on_photo_offered=any(n > 0 for n in (image.get("text_on_photo") or {}).values()),
         failed_checks=failed, visual_error=visual.get("error"), headline_px=image.get("headline_px"),
         cost=_cost(run), seconds=round(time.perf_counter() - started, 1))
     return result, deps.store.read_bytes(image["key"])
@@ -285,6 +287,9 @@ def summarize(results: list[ImageCaseResult]) -> dict:
         "errors": len(results) - len(ran),
         "avg_attempts": round(sum(len(r.attempts) for r in ran) / len(ran), 2) if ran else None,
         "design_agent_failures": sum(r.design_agent_failures for r in ran),
+        "text_on_photo_offered": sum(r.text_on_photo_offered for r in ran),
+        "text_on_photo_tried": sum(1 for r in ran if any(a.layout == "photo" for a in r.attempts)),
+        "text_on_photo_kept": sum(1 for r in ran if r.layout == "photo"),
         "visual_check_errors": sum(1 for r in ran if r.visual_error),
         "check_failures": dict(failures.most_common()),  # over every attempt, not only the kept image
         "layouts": dict(Counter(r.layout for r in ran if r.layout).most_common()),
@@ -330,6 +335,8 @@ def format_results(results: list[ImageCaseResult]) -> str:
     s = summarize(results)
     lines += ["", f"passed {s['passed']}/{s['cases']}  |  first try {s['first_try']}  |  avg tries {s['avg_attempts']}  |  "
                   f"errors {s['errors']}  |  cost per image {_money(s['cost_per_image'])}  |  total {_money(s['cost'])}"]
+    lines.append(f"text on a photo: offered in {s['text_on_photo_offered']}  |  tried in {s['text_on_photo_tried']}  |  "
+                 f"kept in {s['text_on_photo_kept']}")
     if s["check_failures"]:
         lines.append("checks that failed (any attempt): "
                      + ", ".join(f"{n} {k}" for n, k in s["check_failures"].items()))
@@ -393,7 +400,8 @@ def compare(a_text: str, b_text: str) -> str:
     """Compare two saved image runs (their JSON text)."""
     a, b = json.loads(a_text), json.loads(b_text)
     lines = [f"A: {a['label']} ({a['ran_at']})", f"B: {b['label']} ({b['ran_at']})", ""]
-    for key in ("passed", "first_try", "errors", "avg_attempts", "design_agent_failures", "avg_seconds"):
+    for key in ("passed", "first_try", "errors", "avg_attempts", "design_agent_failures", "text_on_photo_offered",
+                "text_on_photo_tried", "text_on_photo_kept", "avg_seconds"):
         va, vb = a["summary"].get(key), b["summary"].get(key)
         delta = "" if va is None or vb is None else f"  ({vb - va:+.2f})"
         lines.append(f"  {key:<24} {va!s:>6} -> {vb!s:<6}{delta}")
