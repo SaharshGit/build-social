@@ -142,7 +142,8 @@ def main(argv: list[str] | None = None) -> int:
     evi.add_argument("--only", nargs="+", help="run only these case ids")
     evi.add_argument("--label", default="run")
     evi.add_argument("--make-readings", action="store_true",
-                     help="(re)read the test photos with the photo reader (about INR 0.1 each), then stop")
+                     help="read test photos that have no saved reading yet (about INR 0.1 each), then stop")
+    evi.add_argument("--reread", action="store_true", help="with --make-readings: read every photo again")
 
     cmp = commands.add_parser("eval-compare", help="compare two saved eval runs")
     cmp.add_argument("a", help="saved run: storage key (evals/results/...json) or local path")
@@ -494,7 +495,10 @@ async def run_image_evals(args: argparse.Namespace) -> int:
 
     data = ie.load(args.cases, args.only)
     if args.make_readings:
-        for name, photo in data.photos.items():
+        todo = {n: p for n, p in data.photos.items() if args.reread or not ie.reading_path(n).exists()}
+        if not todo:
+            print("Every photo already has a saved reading (use --reread to read them again).", file=sys.stderr)
+        for name, photo in todo.items():
             tracer = new_tracer(args, f"evalphoto_{name}")
             try:
                 run = ie.default_runner(tracer)

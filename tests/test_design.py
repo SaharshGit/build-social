@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from buildsocial.agents.designer import DesignChoice, DesignerAgent, DesignInput, PhotoOption
+from buildsocial.agents.designer import DesignChoice, DesignerAgent, DesignInput, PhotoOption, TextSpotOption
 from buildsocial.db.models import Asset, AssetKind, Brand, Organization
 from buildsocial.design import candidates, design_input, fallback_choice, page_spec
 from buildsocial.harness.storage import MemoryStorage
@@ -18,9 +18,16 @@ from tests.test_content_agent import make_draft
 BRIEF = PostBrief(topic="new Masala Chai Cold Brew", platform="instagram", format="single_image")
 
 
-def option(id="p1", text_space=("top",), **change) -> PhotoOption:
+def spot(area="top", focus="center", scrim=False) -> TextSpotOption:
+    return TextSpotOption(area=area, focus=focus, text_hex="#2E1D14", scrim=scrim)
+
+
+def option(id="p1", spots=(("top", "center"),), **change) -> PhotoOption:
+    """A photo with measured places for text: (area, focus) pairs."""
+    text_spots = [spot(a, f) for a, f in spots]
     return PhotoOption(id=id, description="A glass of iced tea on a plain grey background.",
-                       text_space=list(text_space), background="plain", **change)
+                       text_space=["top", "bottom"], background="plain", text_spots=text_spots,
+                       text_on_photo="; ".join(f"{a} (focus {f}; text in Espresso)" for a, f in spots) or "", **change)
 
 
 def inp(photos=(), subline="Masala Chai Cold Brew, new on the menu") -> DesignInput:
@@ -45,11 +52,15 @@ def test_a_valid_photo_choice_passes():
     assert errors(choice(), inp([option()])) == []
 
 
-def test_photo_layout_needs_a_calm_area_to_put_text_in():
-    assert any("no calm area" in e for e in errors(choice(), inp([option(text_space=())])))
-    assert any("no calm area" in e for e in errors(choice(), inp([option(text_space=("left", "center"))])))
-    assert any("must be one of ['bottom']" in e for e in errors(choice(text_area="top"), inp([option(text_space=("bottom",))])))
-    assert errors(choice(layout="split", text_area=None), inp([option(text_space=())])) == []  # text beside the photo
+def test_photo_layout_needs_a_measured_place_for_the_text():
+    # The reader said top and bottom are calm, but nothing was measured to pass on the post's crop.
+    assert any("doesn't read anywhere on this photo" in e for e in errors(choice(), inp([option(spots=())])))
+    only_bottom = inp([option(spots=(("bottom", "left"),))])
+    assert any("use one of the places listed" in e and "bottom (focus left" in e
+               for e in errors(choice(text_area="top"), only_bottom))
+    assert any("use one of the places" in e for e in errors(choice(text_area="bottom"), only_bottom))  # wrong focus
+    assert errors(choice(text_area="bottom", focus="left"), only_bottom) == []
+    assert errors(choice(layout="split", text_area=None), inp([option(spots=())])) == []  # text beside the photo
 
 
 def test_the_photo_must_be_one_that_exists():
@@ -82,7 +93,10 @@ def test_the_agent_sees_the_kit_photos_and_fixed_words_but_no_free_text_field():
     agent = DesignerAgent()
     msg = agent.build_user_message(inp([option("p1", attached=True, product="Masala Chai Cold Brew")]))
     assert "- accent: Chai #C9772F" in msg and "Headline: Cold chai weather, anyone?" in msg
-    assert "id p1 [ATTACHED BY THE PERSON: must be used]" in msg and "calm areas for text: top" in msg
+    assert "id p1 [ATTACHED BY THE PERSON: must be used]" in msg
+    assert "text on the photo (photo layout): top (focus center; text in Espresso)" in msg
+    no_place = agent.build_user_message(inp([option("p1", spots=())]))
+    assert "text on the photo (photo layout): none (use split or framed)" in no_place
     prompt = agent.build_system_prompt(inp())
     assert "## Design: layout" in prompt and "# Canvas: instagram single_image" in prompt and "x 98-982" in prompt
     assert set(DesignChoice.model_fields) == {"directions", "rationale", "layout", "photo_id", "text_area", "focus",
@@ -90,12 +104,12 @@ def test_the_agent_sees_the_kit_photos_and_fixed_words_but_no_free_text_field():
 
 
 async def test_the_agent_retries_with_the_reasons():
-    bad = choice(text_area="bottom").model_dump_json()  # the photo's calm area is the top
+    bad = choice(text_area="bottom").model_dump_json()  # text only reads at the top
     good = choice().model_dump_json()
     llm = RecordingLLM([bad, good])
     result = await DesignerAgent().run(inp([option()]), llm)
     assert result.output.text_area == "top" and result.attempts == 2
-    assert "must be one of ['top']" in (llm.sent[1][-1].content or "")
+    assert "use one of the places listed for this photo: top (focus center" in (llm.sent[1][-1].content or "")
 
 
 # --- the fallback never needs the agent ---------------------------------------------------
@@ -107,6 +121,28 @@ def test_fallback_designs_pass_the_same_checks():
     assert (c.layout, c.photo_id) == ("split", "p2") and errors(c, with_photo) == []
     plain = fallback_choice(inp())
     assert (plain.layout, plain.field_role) == ("type_led", "accent") and errors(plain, inp()) == []
+    retry = inp().model_copy(update={"avoid_layout": "type_led", "avoid_field_role": "accent"})
+    other = fallback_choice(retry)
+    assert other.field_role not in ("accent", "text") and errors(other, retry) == []  # a retry: another colour
+
+
+def test_without_photos_a_retry_changes_the_colour_not_the_layout():
+    retry = inp().model_copy(update={"avoid_layout": "type_led", "avoid_field_role": "accent"})
+    same = choice(layout="type_led", photo_id=None, text_area=None, field_role="accent")
+    assert any("'accent' just failed; choose one of" in e for e in errors(same, retry))
+    assert errors(same.model_copy(update={"field_role": "background"}), retry) == []
+    assert "Choose a different field_role" in DesignerAgent().build_user_message(retry)
+    # With a photo, a retry must still change layout.
+    with_photo = inp([option()]).model_copy(update={"avoid_layout": "photo"})
+    assert any("choose a different layout" in e for e in errors(choice(), with_photo))
+
+
+def test_without_photos_the_same_colour_is_allowed_when_no_other_reads(monkeypatch):
+    retry = inp().model_copy(update={"avoid_layout": "type_led", "avoid_field_role": "accent"})
+    assert "accent" in DesignerAgent.readable_fields(retry) and "text" not in DesignerAgent.readable_fields(retry)
+    monkeypatch.setattr(DesignerAgent, "readable_fields", staticmethod(lambda i: ["accent"]))  # a kit with one usable field
+    same = choice(layout="type_led", photo_id=None, text_area=None, field_role="accent")
+    assert errors(same, retry) == []  # better a repeat than an impossible demand
 
 
 # --- which photos are candidates ----------------------------------------------------------

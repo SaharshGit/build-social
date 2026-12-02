@@ -1,0 +1,25 @@
+{
+  "summary": "A glass of a dark brown iced drink with a white straw inside, set against a plain background.",
+  "subjects": [
+    "glass",
+    "iced drink",
+    "white straw"
+  ],
+  "visible_text": [],
+  "other_brands": [],
+  "colors": [
+    "#331e17",
+    "#ffffff",
+    "#b89f81",
+    "#e2e0e0"
+  ],
+  "background": "plain",
+  "lighting": "bright studio lighting from the front",
+  "text_space": [
+    "top",
+    "right"
+  ],
+  "issues": [],
+  "suggested_kind": "product",
+  "suggested_product": null
+}

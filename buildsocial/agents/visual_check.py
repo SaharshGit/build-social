@@ -45,6 +45,7 @@ class VisualCheckInput(BaseModel):
     headline: str
     subline: str | None = None
     layout: str
+    layout_colors: str = ""   # e.g. "page Espresso #2E1D14, text Oat cream #F3EADB": chosen by the layout, all kit colours
     logo_kind: Literal["logo", "wordmark"] = "wordmark"
     uses_photo: bool = False
     image: ImageInput          # its bytes never reach traces
@@ -74,7 +75,10 @@ class VisualCheckAgent(Agent[VisualCheckInput, VisualVerdict]):
         lines += ["", "# Approved words on the image (read-only)", f"Headline: {input.headline}"]
         if input.subline:
             lines.append(f"Subline: {input.subline}")
-        lines += ["", f"Layout: {input.layout}",
+        lines += ["", f"Layout: {input.layout}"]
+        if input.layout_colors:
+            lines.append(f"Colours this layout uses on purpose (both from the kit): {input.layout_colors}")
+        lines += [
                   "Logo: " + ("the brand's logo image" if input.logo_kind == "logo"
                               else f"the brand name '{input.brand_name}' written in the heading font (no logo uploaded yet)"),
                   f"A real photo is used: {'yes' if input.uses_photo else 'no (a colour field): product_true and no_other_brands pass'}",

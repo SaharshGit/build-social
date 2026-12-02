@@ -13,16 +13,12 @@ from pydantic import BaseModel, Field
 from buildsocial.design_specs import TYPE, specs_text
 from buildsocial.harness.agent import Agent
 from buildsocial.harness.skills import render_skills
-from buildsocial.render.layouts import Layout, readable_on
+from buildsocial.render.layouts import FOCUS_CSS, Focus, Layout, readable_on  # noqa: F401 (re-exported)
 from buildsocial.schemas import BrandProfile, ColorRole, PostBrief, contrast_ratio
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 SKILLS_DIR = Path(__file__).parent.parent / "skills"
 
-# Where to keep the subject in view when the photo is cropped to the layout.
-Focus = Literal["center", "top", "bottom", "left", "right"]
-FOCUS_CSS: dict[str, str] = {"center": "center center", "top": "center 20%", "bottom": "center 80%",
-                             "left": "20% center", "right": "80% center"}
 
 
 class DesignChoice(BaseModel):
@@ -38,12 +34,22 @@ class DesignChoice(BaseModel):
     photo_id: str | None = Field(description="The chosen photo's id, copied exactly from the list; "
                                              "null only for type_led")
     text_area: Literal["top", "bottom"] | None = Field(
-        description="photo layout only: 'top' or 'bottom', one of the photo's calm areas; null otherwise")
+        description="photo layout only: 'top' or 'bottom', one of the places listed under 'text on the photo'; "
+                    "null otherwise")
     focus: Focus = Field(description="Which part of the photo to keep in view when it is cropped")
     field_role: ColorRole | None = Field(
         description="type_led only: the kit colour role for the colour field (never 'text'); null otherwise")
-    scrim: bool = Field(description="photo layout only: true to add a soft kit-colour fade behind the text; "
-                                    "false otherwise")
+    scrim: bool = Field(description="Always false: for the photo layout, code adds a fade when the chosen place "
+                                    "needs one")
+
+
+class TextSpotOption(BaseModel):
+    """A measured place where text passes on this photo in the photo layout (render/photo_space.py)."""
+
+    area: Literal["top", "bottom"]
+    focus: Focus
+    text_hex: str
+    scrim: bool
 
 
 class PhotoOption(BaseModel):
@@ -52,7 +58,9 @@ class PhotoOption(BaseModel):
     id: str
     product: str | None = None
     description: str | None = None
-    text_space: list[str] = []      # calm areas where text fits: top, bottom, left, right, center
+    text_space: list[str] = []      # the reader's calm areas, on the photo as uploaded (not the post's crop)
+    text_spots: list[TextSpotOption] = []  # measured on the post's crop: the only places text may go on it
+    text_on_photo: str = ""         # text_spots described for the agent
     background: str | None = None   # plain / scene / transparent
     lighting: str | None = None
     colors: list[str] = []
@@ -70,6 +78,7 @@ class DesignInput(BaseModel):
     style: dict | None = None  # the brand's style board reading (BrandStyle fields), if it has one
     # A retry: the layout that just failed and what was wrong with it. The new design must differ.
     avoid_layout: Layout | None = None
+    avoid_field_role: ColorRole | None = None  # type_led only: the colour field that just failed
     avoid_notes: list[str] = []
 
 
@@ -111,7 +120,10 @@ class DesignerAgent(Agent[DesignInput, DesignChoice]):
                   f"Headline: {input.headline}"]
         if input.subline:
             lines.append(f"Subline: {input.subline}")
-        if input.avoid_layout:
+        if input.avoid_layout and self._only_type_led(input):
+            lines += ["", f"# The previous design (type_led on '{input.avoid_field_role}') did not work. "
+                          "Choose a different field_role.", *[f"- {n}" for n in input.avoid_notes]]
+        elif input.avoid_layout:
             lines += ["", f"# The previous design ('{input.avoid_layout}') did not work. Choose a different layout.",
                       *[f"- {n}" for n in input.avoid_notes]]
         lines += ["", "# Photos available (use only these ids)"]
@@ -121,10 +133,24 @@ class DesignerAgent(Agent[DesignInput, DesignChoice]):
             lines += [f"- id {p.id}{' [ATTACHED BY THE PERSON: must be used]' if p.attached else ''}",
                       f"    shows: {p.description or '(not described)'}"
                       + (f" | product: {p.product}" if p.product else ""),
-                      f"    calm areas for text: {', '.join(p.text_space) or 'none'}"
-                      f" | background: {p.background or '?'} | lighting: {p.lighting or '?'}"
+                      f"    text on the photo (photo layout): {p.text_on_photo or 'none (use split or framed)'}",
+                      f"    background: {p.background or '?'} | lighting: {p.lighting or '?'}"
                       + (f" | issues: {', '.join(p.issues)}" if p.issues else "")]
         return "\n".join(lines)
+
+    @staticmethod
+    def readable_fields(input: DesignInput) -> list[str]:
+        """Kit colour roles a type_led field can use: some kit text colour reads on them."""
+        d = input.brand.design
+        if d is None:
+            return []
+        need = TYPE.contrast_normal if input.subline else TYPE.contrast_large
+        return [c.role for c in d.colors
+                if c.role != "text" and contrast_ratio(readable_on(c.hex, d), c.hex) >= need]
+
+    def _only_type_led(self, input: DesignInput) -> bool:
+        """No photo to use, so a retry can't change layout: it changes the colour field instead."""
+        return input.avoid_layout == "type_led" and not input.photos
 
     def check(self, output: DesignChoice, input: DesignInput) -> list[str]:
         errors: list[str] = []
@@ -132,7 +158,11 @@ class DesignerAgent(Agent[DesignInput, DesignChoice]):
         attached = [p for p in input.photos if p.attached]
         d = input.brand.design
 
-        if input.avoid_layout and output.layout == input.avoid_layout:
+        if self._only_type_led(input):
+            others = [r for r in self.readable_fields(input) if r != input.avoid_field_role]
+            if output.field_role == input.avoid_field_role and others:  # if none other reads, the same is allowed
+                errors.append(f"field_role: '{input.avoid_field_role}' just failed; choose one of {others}")
+        elif input.avoid_layout and output.layout == input.avoid_layout:
             errors.append(f"layout: '{input.avoid_layout}' just failed; choose a different layout")
         if output.layout == "type_led":
             if attached:
@@ -156,12 +186,13 @@ class DesignerAgent(Agent[DesignInput, DesignChoice]):
             elif attached and output.photo_id != attached[0].id:
                 errors.append(f"photo_id: use the photo the person attached ({attached[0].id})")
             if output.layout == "photo" and output.photo_id in options:
-                usable = [a for a in options[output.photo_id].text_space if a in ("top", "bottom")]
-                if not usable:
-                    errors.append("layout: this photo has no calm area at the top or bottom for text; "
+                spots = options[output.photo_id].text_spots
+                if not spots:
+                    errors.append("layout: text doesn't read anywhere on this photo once it is cropped; "
                                   "choose split or framed (text goes beside the photo, not on it)")
-                elif output.text_area not in usable:
-                    errors.append(f"text_area: must be one of {usable} (this photo's calm areas)")
+                elif not any(s.area == output.text_area and s.focus == output.focus for s in spots):
+                    errors.append("text_area/focus: use one of the places listed for this photo: "
+                                  f"{options[output.photo_id].text_on_photo}")
         if output.scrim and output.layout != "photo":
             errors.append("scrim: only for the photo layout; set it to false")
         return errors

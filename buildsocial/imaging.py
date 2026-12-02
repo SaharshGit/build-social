@@ -10,6 +10,7 @@ The first attempt that passes everything wins; if none does, the least bad one i
 storage. Making an image never blocks the post: the text is already saved before this runs.
 """
 
+import asyncio
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -23,7 +24,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from buildsocial.agents.designer import DesignChoice, DesignerAgent
 from buildsocial.agents.visual_check import CHECK_NAMES, VisualCheckAgent, VisualCheckInput
-from buildsocial.design import candidates, design_input, fallback_choice, page_spec
+from buildsocial.design import (candidates, design_input, fallback_choice, measure_photos, page_spec, settle,
+                               text_boxes)
 from buildsocial.db.models import Brand, Organization, Post
 from buildsocial.harness.agent import AgentError
 from buildsocial.harness.llm.base import LLMError
@@ -33,7 +35,7 @@ from buildsocial.images import for_model
 from buildsocial.pipeline import StepRunner
 from buildsocial.render.checks import failed, run_checks
 from buildsocial.render.fonts import brand_font_css
-from buildsocial.render.layouts import PageSpec
+from buildsocial.render.layouts import PageSpec, colors
 from buildsocial.render.renderer import Rendered, Renderer
 from buildsocial.schemas import BrandProfile, PostBrief, PostDraft
 
@@ -104,6 +106,15 @@ def visual_result(verdict, headline: str, subline: str | None) -> dict:
     return {"checks": checks, "read": {"headline": verdict.headline_as_read, "subline": verdict.subline_as_read}}
 
 
+def _layout_colors(spec: PageSpec) -> str:
+    """The kit colours the layout itself chose, so the visual check doesn't mistake them for off-brand ones."""
+    names = {c.hex.lower(): c.name for c in spec.design.colors}
+    page, text = colors(spec)
+    if spec.layout == "photo":
+        return f"text {names.get(text.lower(), '')} {text} on the photo"
+    return f"page {names.get(page.lower(), '')} {page}, text {names.get(text.lower(), '')} {text}"
+
+
 async def _timed_step(run: StepRunner, label: str, work):
     """Run a non-agent step (rendering) so it shows in the run's progress like the agent steps do."""
     if run.on_progress:
@@ -129,18 +140,35 @@ async def make_image(
     design = profile.design
 
     cands = await candidates(db, org, brand, brief)
-    base = design_input(brand, brief, draft, cands)
     css = await deps.font_css(deps.store, {design.fonts.heading.family: design.fonts.heading.weights,
                                            design.fonts.body.family: design.fonts.body.weights})
 
+    async with deps.renderer() as renderer:
+        # Where text reads on each photo once cropped to the post: the words are rendered once on a blank
+        # page to learn where they sit, then each photo is measured there (image work: off the event loop).
+        boxes = await text_boxes(renderer, css, profile, brief, draft) if cands.assets else None
+        spots = await asyncio.to_thread(measure_photos, deps.store, cands, brief, draft, profile, boxes)
+        image = await _attempts(db, deps, run, renderer, css, profile, org, brand, post_id, brief, draft, cands,
+                                spots, previous, other_layout)
+    return image
+
+
+async def _attempts(
+    db: AsyncSession, deps: ImageDeps, run: StepRunner, renderer: RendererLike, css: str, profile: BrandProfile,
+    org: Organization, brand: Brand, post_id: uuid.UUID, brief: PostBrief, draft: PostDraft, cands, spots,
+    previous: dict | None, other_layout: bool,
+) -> dict:
+    """The attempts loop (design -> render -> checks), with the renderer make_image opened."""
+    design = profile.design
+    base = design_input(brand, brief, draft, cands, spots)
     # A revision that kept the same words keeps the same design (stable, and no model call).
     reuse: DesignChoice | None = None
-    avoid_layout = None
+    avoid_layout = avoid_field_role = None
     if previous and previous.get("choice"):
         try:
             earlier = DesignChoice.model_validate(previous["choice"])
             if other_layout:
-                avoid_layout = earlier.layout
+                avoid_layout, avoid_field_role = earlier.layout, earlier.field_role
             elif not DesignerAgent().check(earlier, base):
                 reuse = earlier
         except ValidationError:
@@ -150,48 +178,50 @@ async def make_image(
     notes: list[str] = []
     seen: set[tuple] = set()
     log: list[dict] = []
-    async with deps.renderer() as renderer:
-        for n in range(MAX_ATTEMPTS):
-            if n == 0 and reuse is not None:
-                choice = reuse
-            elif n < MAX_ATTEMPTS - 1:
-                try:
-                    choice = await run(DesignerAgent(), base.model_copy(update={
-                        "avoid_layout": avoid_layout, "avoid_notes": notes}), label="design" if n == 0 else "design_retry")
-                except (AgentError, LLMError) as e:
-                    log.append({"step": "design", "problem": f"design agent failed: {str(e)[:200]}"})
-                    choice = fallback_choice(base)
-            else:
-                choice = fallback_choice(base)
-            key = (choice.layout, choice.photo_id, choice.text_area, choice.field_role, choice.focus, choice.scrim)
-            if key in seen:
-                continue
-            seen.add(key)
+    for n in range(MAX_ATTEMPTS):
+        if n == 0 and reuse is not None:
+            choice = reuse
+        elif n < MAX_ATTEMPTS - 1:
+            try:
+                choice = await run(DesignerAgent(), base.model_copy(update={
+                    "avoid_layout": avoid_layout, "avoid_field_role": avoid_field_role, "avoid_notes": notes}),
+                    label="design" if n == 0 else "design_retry")
+            except (AgentError, LLMError) as e:
+                log.append({"step": "design", "problem": f"design agent failed: {str(e)[:200]}"})
+                choice = fallback_choice(base.model_copy(update={"avoid_field_role": avoid_field_role}))
+        else:
+            choice = fallback_choice(base.model_copy(update={"avoid_field_role": avoid_field_role}))
+        choice = settle(choice, spots)  # code sets the fade from the measured place
+        key = (choice.layout, choice.photo_id, choice.text_area, choice.field_role, choice.focus, choice.scrim)
+        if key in seen:
+            continue
+        seen.add(key)
 
-            async def render(choice=choice):
-                spec = await page_spec(db, deps.store, org, brand, brief, draft, choice, cands)
-                return spec, await renderer.render(spec, css)
+        async def render(choice=choice):
+            spec = await page_spec(db, deps.store, org, brand, brief, draft, choice, cands, spots)
+            return spec, await renderer.render(spec, css)
 
-            spec, out = await _timed_step(run, "render", render)
-            attempt = _Attempt(choice=choice, spec=spec, out=out, measured=run_checks(spec, out))
-            if attempt.measured_failed == 0:
-                small, mime = for_model(out.png, max_side=1024)
-                try:
-                    verdict = await run(VisualCheckAgent(), VisualCheckInput(
-                        brand_name=profile.name, kit=[f"{c.role}: {c.name} {c.hex}" for c in design.colors],
-                        fonts=[design.fonts.heading.family, design.fonts.body.family],
-                        art_direction=design.art_direction, style=(brand.style or {}).get("reading"),
-                        headline=draft.image_text.headline, subline=draft.image_text.subline, layout=choice.layout,
-                        logo_kind="logo" if spec.logo else "wordmark", uses_photo=spec.photo is not None,
-                        image=ImageInput(mime_type=mime, data=small, resolution="high")), label="visual_check")
-                    attempt.visual = visual_result(verdict, draft.image_text.headline, draft.image_text.subline)
-                except (AgentError, LLMError) as e:  # couldn't judge: keep the image, say it wasn't checked
-                    attempt.visual = {"error": f"{type(e).__name__}: {str(e)[:200]}", "checks": []}
-            attempts.append(attempt)
-            if attempt.clean:
-                break
-            avoid_layout = choice.layout
-            notes = attempt.problems()
+        spec, out = await _timed_step(run, "render", render)
+        attempt = _Attempt(choice=choice, spec=spec, out=out, measured=run_checks(spec, out))
+        if attempt.measured_failed == 0:
+            small, mime = for_model(out.png, max_side=1024)
+            try:
+                verdict = await run(VisualCheckAgent(), VisualCheckInput(
+                    brand_name=profile.name, kit=[f"{c.role}: {c.name} {c.hex}" for c in design.colors],
+                    fonts=[design.fonts.heading.family, design.fonts.body.family],
+                    art_direction=design.art_direction, style=(brand.style or {}).get("reading"),
+                    headline=draft.image_text.headline, subline=draft.image_text.subline, layout=choice.layout,
+                    layout_colors=_layout_colors(spec),
+                    logo_kind="logo" if spec.logo else "wordmark", uses_photo=spec.photo is not None,
+                    image=ImageInput(mime_type=mime, data=small, resolution="high")), label="visual_check")
+                attempt.visual = visual_result(verdict, draft.image_text.headline, draft.image_text.subline)
+            except (AgentError, LLMError) as e:  # couldn't judge: keep the image, say it wasn't checked
+                attempt.visual = {"error": f"{type(e).__name__}: {str(e)[:200]}", "checks": []}
+        attempts.append(attempt)
+        if attempt.clean:
+            break
+        avoid_layout, avoid_field_role = choice.layout, choice.field_role
+        notes = attempt.problems()
 
     if not attempts:
         raise ImageError("no design could be rendered")
@@ -211,6 +241,7 @@ async def make_image(
         "attempts": [{"layout": a.choice.layout, "photo_id": a.choice.photo_id, "problems": a.problems()}
                      for a in attempts] + log,
         "skipped_photos": [{"id": i, "why": w} for i, w in cands.skipped],
+        "text_on_photo": {pid: len(s) for pid, s in spots.items()},  # measured places per photo (0: none)
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
 

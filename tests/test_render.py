@@ -144,3 +144,19 @@ def test_render_fits_the_headline_inside_the_safe_box():
             assert safe.left <= b["left"] and b["right"] <= safe.right + 1, name
             assert safe.top <= b["top"] and b["bottom"] <= safe.bottom + 1, name
     assert long.headline_px < TYPE.headline_px[1]  # it shrank
+
+
+@pytest.mark.skipif(not _browser_installed(), reason="run: uv run playwright install --only-shell chromium")
+def test_framed_keeps_the_longest_subline_inside_the_safe_box_and_clear_of_the_logo():
+    from buildsocial.render.renderer import Renderer
+
+    longest = "Black tea, cardamom, cinnamon and ginger, cold-brewed and served over ice in Indiranagar."  # 89 chars
+    specs = [spec("framed", subline=longest, canvas=canvas_for(p, "single_image")) for p in ("instagram", "linkedin")]
+
+    async def run():
+        async with Renderer() as r:
+            return [await r.render(s, "") for s in specs]
+
+    for s, out in zip(specs, asyncio.run(run())):
+        safe, sub, logo = s.canvas.safe, out.boxes["subline"], out.boxes["logo"]
+        assert sub["bottom"] <= safe.bottom + 1 and sub["bottom"] <= logo["top"]  # inside, and above the logo row
