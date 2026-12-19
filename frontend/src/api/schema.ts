@@ -1017,6 +1017,8 @@ export interface components {
             status: string;
             /** Post Id */
             post_id: string | null;
+            /** Post Status */
+            post_status: string | null;
             /**
              * Created At
              * Format: date-time

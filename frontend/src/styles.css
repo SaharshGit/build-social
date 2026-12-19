@@ -438,3 +438,43 @@ blockquote.example { margin: 0 0 0.5rem; font-style: italic; }
 .ready-link { flex: 1; min-width: 220px; }
 .caption-box { white-space: pre-wrap; font-family: inherit; font-size: 0.9rem; max-height: 260px; overflow: auto;
                background: var(--bg, #fff); border: 1.5px solid var(--soft-line); border-radius: 8px; padding: 0.8rem; margin: 0; }
+
+/* Scheduled (Canva "Scheduled" and "New schedule" screens) */
+.schedule-row { display: flex; align-items: center; gap: 1rem; }
+.schedule-row .info { flex: 1; min-width: 0; }
+.schedule-row .pipeline-title { text-decoration: none; }
+.schedule-row .pipeline-title:hover { text-decoration: underline; }
+.schedule-row.inactive { opacity: 0.6; }
+.schedule-line { font-size: 0.9rem; margin: 0.15rem 0; }
+.schedule-note { margin-top: 1.5rem; font-style: italic; }
+.schedule-summary p { margin: 0.4rem 0; }
+.switch {
+  width: 42px; height: 24px; border-radius: 999px; border: 1.5px solid var(--muted); background: var(--panel);
+  position: relative; cursor: pointer; flex: none; padding: 0;
+}
+.switch span {
+  position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: 50%; background: var(--muted);
+  transition: left 0.15s;
+}
+.switch.on { background: var(--text); border-color: var(--text); }
+.switch.on span { left: 20px; background: #fff; }
+.switch:disabled { cursor: wait; }
+
+.breadcrumb { margin: 0 0 0.3rem; }
+.breadcrumb a { color: var(--muted); }
+.schedule-form { display: grid; grid-template-columns: minmax(0, 620px) minmax(220px, 300px); gap: 2.5rem; align-items: start; margin-top: 1rem; }
+@media (max-width: 960px) { .schedule-form { grid-template-columns: minmax(0, 1fr); } }
+.form-section { font-size: 0.98rem; font-weight: 700; color: var(--text); margin: 0.8rem 0 0; }
+.schedule-side .form-section { margin-top: 0.8rem; margin-bottom: 0.8rem; }
+.schedule-side .card { padding: 0.9rem 1rem; }
+.form-actions { display: flex; gap: 0.7rem; margin-top: 0.6rem; }
+.segmented { display: inline-flex; align-self: flex-start; border: 1.5px solid var(--soft-line); border-radius: 999px; padding: 2px; background: var(--panel); }
+.segmented button { border: 0; background: transparent; padding: 0.3rem 1.3rem; border-radius: 999px; color: var(--muted); cursor: pointer; font: inherit; }
+.segmented button.on { background: var(--select); color: var(--text); }
+.when-row { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.when-row input { width: auto; }
+.day {
+  width: 32px; height: 32px; border-radius: 50%; border: 1.5px solid var(--soft-line); background: var(--panel);
+  color: var(--text); cursor: pointer; font: inherit; font-size: 0.85rem; padding: 0;
+}
+.day.on { background: var(--text); border-color: var(--text); color: #fff; }

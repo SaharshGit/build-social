@@ -163,6 +163,7 @@ async def test_later_builds_are_told_the_openings_already_used(client, db_maker)
     client_for, _ = happy_path()
     await process_one(worker_deps(db_maker, client_for))  # builds the first post ("Baarish wali shaam?")
     assert (await client.get(f"/runs/{first['id']}")).json()["post_id"]
+    assert (await client.get(f"/schedules/{s['id']}")).json()["last_run"]["post_status"] == "pending"
     assert first["brief"].get("notes") is None
 
     second = (await client.post(f"/schedules/{s['id']}/run")).json()
