@@ -20,6 +20,8 @@ export type Asset = components['schemas']['AssetOut']
 export type AssetKind = Asset['kind']
 export type Style = components['schemas']['StyleOut']
 export type PostImage = components['schemas']['PostImageOut']
+export type Schedule = components['schemas']['ScheduleOut']
+export type ScheduleIn = components['schemas']['ScheduleIn']
 
 /** An error the API returned, with its status code and FastAPI's "detail" message. */
 export class ApiError extends Error {

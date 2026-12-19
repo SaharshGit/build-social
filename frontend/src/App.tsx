@@ -15,6 +15,8 @@ import Pipelines from './pages/Pipelines'
 import PostDetail from './pages/PostDetail'
 import ReviewQueue from './pages/ReviewQueue'
 import Scheduled from './pages/Scheduled'
+import ScheduleDetail from './pages/ScheduleDetail'
+import ScheduleForm from './pages/ScheduleForm'
 
 const COLLAPSE_KEY = 'buildsocial.sidebar.collapsed'
 
@@ -55,6 +57,9 @@ export default function App() {
           <Route path="/pipelines/:runId" element={<PipelineDetail />} />
           <Route path="/runs/:runId" element={<PipelineDetail />} />
           <Route path="/scheduled" element={<Scheduled />} />
+          <Route path="/scheduled/new" element={<ScheduleForm />} />
+          <Route path="/scheduled/:scheduleId" element={<ScheduleDetail />} />
+          <Route path="/scheduled/:scheduleId/edit" element={<ScheduleForm />} />
           <Route path="/reviews" element={<ReviewQueue />} />
           <Route path="/queue" element={<Navigate to="/reviews" replace />} />
           <Route path="/posts/:postId" element={<PostDetail />} />

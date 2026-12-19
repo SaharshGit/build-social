@@ -11,16 +11,19 @@ from buildsocial.api.schemas import SCHEDULE_ZONE, LastRun, RunOut, ScheduleIn, 
 from buildsocial.db import brands as brand_ops
 from buildsocial.db import runs as run_ops
 from buildsocial.db import schedules as schedule_ops
-from buildsocial.db.models import Organization, Schedule
+from buildsocial.db.models import Organization, Post, Schedule
 
 router = APIRouter(prefix="/schedules", tags=["schedules"])
 
 
 async def _out(db: AsyncSession, s: Schedule) -> ScheduleOut:
     run = await schedule_ops.last_run(db, s)
-    last = LastRun(id=run.id, status=run.status, post_id=await run_ops.post_id_for(db, run),
-                   created_at=run.created_at) if run else None
-    return ScheduleOut.from_row(s, last)
+    if run is None:
+        return ScheduleOut.from_row(s)
+    post_id = await run_ops.post_id_for(db, run)
+    post = await db.get(Post, post_id) if post_id else None
+    return ScheduleOut.from_row(s, LastRun(id=run.id, status=run.status, post_id=post_id,
+                                           post_status=post.status if post else None, created_at=run.created_at))
 
 
 async def _get(db: AsyncSession, org: Organization, schedule_id: uuid.UUID) -> Schedule:

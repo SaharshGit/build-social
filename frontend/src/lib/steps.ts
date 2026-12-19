@@ -76,7 +76,8 @@ export function stepCost(v: StepView) {
 }
 
 /** Where a run came from, in words: "from chat “Monsoon post…”", "from the New post form"… ('' for old runs). */
-export function triggerText(run: Run, chatTitles: Record<string, string>): string {
+export function triggerText(run: Run, chatTitles: Record<string, string>,
+                            scheduleNames: Record<string, string> = {}): string {
   switch (run.trigger) {
     case 'chat': {
       const title = run.conversation_id ? chatTitles[run.conversation_id] : undefined
@@ -84,8 +85,10 @@ export function triggerText(run: Run, chatTitles: Record<string, string>): strin
     }
     case 'form':
       return run.kind === 'pipeline' ? 'from the New post form' : 'from the post page'
-    case 'schedule':
-      return 'from a schedule'
+    case 'schedule': {
+      const name = run.schedule_id ? scheduleNames[run.schedule_id] : undefined
+      return name ? `from schedule “${name}”` : run.schedule_id ? 'from a schedule' : 'from a schedule (deleted)'
+    }
     default:
       return ''
   }

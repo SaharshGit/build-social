@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api, upload, type Asset, type AssetKind, type Style, type Brand, type BrandProfile, type BrandSummary, type Brief, type ChatTurn, type Conversation, type ConversationSummary,
-  type Health, type Post, type PostSummary, type Run,
+  type Health, type Post, type PostSummary, type Run, type Schedule, type ScheduleIn,
 } from './client'
 
 export type HealthState = 'ok' | 'database-down' | 'api-down'
@@ -310,4 +310,74 @@ export function useReadAsset(brandId: string) {
 
 export function useAsset(assetId: string) {
   return useQuery({ queryKey: ['asset', assetId], queryFn: () => api<Asset>(`/assets/${assetId}`), enabled: !!assetId })
+}
+
+// ----------------------------------------------------------------------
+// Schedules: a post brief built again on a timetable (the worker starts each build)
+// ----------------------------------------------------------------------
+
+export function useSchedules() {
+  // Refreshed every 30 s: the next run time moves on by itself when the worker starts a build.
+  return useQuery({ queryKey: ['schedules'], queryFn: () => api<Schedule[]>('/schedules'), refetchInterval: 30_000 })
+}
+
+export function useSchedule(scheduleId: string | undefined) {
+  return useQuery({
+    queryKey: ['schedule', scheduleId],
+    queryFn: () => api<Schedule>(`/schedules/${scheduleId}`),
+    enabled: !!scheduleId,
+    refetchInterval: 30_000,
+  })
+}
+
+/** The builds a schedule started, newest first. Refreshes every 2 s while one is still going. */
+export function useScheduleRuns(scheduleId: string) {
+  return useQuery({
+    queryKey: ['runs', 'schedule', scheduleId],
+    queryFn: () => api<Run[]>(`/runs?limit=100&schedule_id=${scheduleId}`),
+    refetchInterval: (query) => ((query.state.data ?? []).some((r) => isActive(r.status)) ? 2000 : 15_000),
+  })
+}
+
+/** Create (no id) or edit a schedule. */
+export function useSaveSchedule(scheduleId?: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: ScheduleIn) =>
+      scheduleId
+        ? api<Schedule>(`/schedules/${scheduleId}`, { method: 'PUT', body })
+        : api<Schedule>('/schedules', { method: 'POST', body }),
+    onSuccess: (s) => {
+      queryClient.setQueryData(['schedule', s.id], s)
+      queryClient.invalidateQueries({ queryKey: ['schedules'] })
+    },
+  })
+}
+
+/** Pause, resume, "Run now" and delete, for one schedule. */
+export function useScheduleActions(scheduleId: string) {
+  const queryClient = useQueryClient()
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['schedules'] })
+    queryClient.invalidateQueries({ queryKey: ['schedule', scheduleId] })
+  }
+  return {
+    setActive: useMutation({
+      mutationFn: (active: boolean) =>
+        api<Schedule>(`/schedules/${scheduleId}/${active ? 'resume' : 'pause'}`, { method: 'POST' }),
+      onSuccess: refresh,
+    }),
+    runNow: useMutation({
+      mutationFn: () => api<Run>(`/schedules/${scheduleId}/run`, { method: 'POST' }),
+      onSuccess: () => {
+        refresh()
+        queryClient.invalidateQueries({ queryKey: ['runs'] })
+      },
+    }),
+    remove: useMutation({
+      mutationFn: () => api<null>(`/schedules/${scheduleId}`, { method: 'DELETE' }),
+      // Only the list: refetching the deleted schedule itself would just 404 (its cached copy expires on its own).
+      onSuccess: () => queryClient.invalidateQueries({ queryKey: ['schedules'], exact: true }),
+    }),
+  }
 }
