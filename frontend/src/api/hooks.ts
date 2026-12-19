@@ -107,6 +107,22 @@ export function useDecide(postId: string) {
   })
 }
 
+/** Mark an approved post as posted on the platform (optionally with the live post's link), or undo that. */
+export function useMarkPosted(postId: string) {
+  const queryClient = useQueryClient()
+  const onSuccess = (post: Post) => {
+    queryClient.setQueryData(['post', postId], post)
+    queryClient.invalidateQueries({ queryKey: ['posts'] })
+  }
+  return {
+    mark: useMutation({
+      mutationFn: (url: string | null) => api<Post>(`/posts/${postId}/posted`, { method: 'POST', body: { url } }),
+      onSuccess,
+    }),
+    undo: useMutation({ mutationFn: () => api<Post>(`/posts/${postId}/posted`, { method: 'DELETE' }), onSuccess }),
+  }
+}
+
 /** Design the post's image again with a different layout (also retries a failure). Returns the queued run. */
 export function useRedesignImage(postId: string) {
   return useMutation({ mutationFn: () => api<Run>(`/posts/${postId}/image`, { method: 'POST' }) })

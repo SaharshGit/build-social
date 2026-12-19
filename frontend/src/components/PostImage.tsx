@@ -66,7 +66,7 @@ export default function PostImage({ post, quotes = [], compact = false }: { post
           {img.layout && <span className="muted small">{LAYOUTS[img.layout] ?? img.layout}</span>}
           <span className="spacer" />
           {hasFile && (
-            <a className="btn btn-small" href={apiUrl(img.url)} download={`post-${post.id.slice(0, 8)}.png`}>Download</a>
+            <a className="btn btn-small" href={apiUrl(`${img.url}&download=1`)} download>Download</a>
           )}
           {canChange && !runId && (
             <button className="btn btn-small" onClick={start} disabled={redesign.isPending}>

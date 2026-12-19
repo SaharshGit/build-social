@@ -1,17 +1,20 @@
 """Post endpoints: the review queue. A post starts "pending"; a person approves it, rejects it,
 or asks for a revision (which a worker applies to the SAME post, keeping the old draft in history)."""
 
+import re
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from buildsocial.api.deps import current_org, get_db, get_store
-from buildsocial.api.schemas import DecisionIn, PostOut, PostSummary, ReviseIn, RunOut
+from buildsocial.api.schemas import DecisionIn, PostedIn, PostOut, PostSummary, ReviseIn, RunOut
 from buildsocial.db import posts as post_ops
 from buildsocial.db import runs as run_ops
 from buildsocial.db.models import Brand, Organization, Post, PostStatus, Run, RunKind, RunTrigger
 from buildsocial.harness.storage import Storage
+from buildsocial.images import to_jpeg
 from buildsocial.schemas import PostBrief
 
 router = APIRouter(prefix="/posts", tags=["posts"])
@@ -78,11 +81,42 @@ async def revise(post_id: uuid.UUID, body: ReviseIn,
     return RunOut.from_row(run)
 
 
+@router.post("/{post_id}/posted", response_model=PostOut)
+async def mark_posted(post_id: uuid.UUID, body: PostedIn | None = None,
+                      db: AsyncSession = Depends(get_db), org: Organization = Depends(current_org)):
+    """You posted this approved post on the platform yourself. Optionally give the live post's link."""
+    post = await _post_or_404(db, org, post_id)
+    try:
+        post = await post_ops.mark_posted(db, post, str(body.url) if body and body.url else None)
+    except post_ops.InvalidTransition as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
+    return PostOut.from_row(post)
+
+
+@router.delete("/{post_id}/posted", response_model=PostOut)
+async def unmark_posted(post_id: uuid.UUID, db: AsyncSession = Depends(get_db),
+                        org: Organization = Depends(current_org)):
+    """Undo "posted" (marked by mistake): the post is approved again."""
+    post = await _post_or_404(db, org, post_id)
+    try:
+        post = await post_ops.unmark_posted(db, post)
+    except post_ops.InvalidTransition as e:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(e))
+    return PostOut.from_row(post)
+
+
+def _filename(brand: Brand | None, post: Post, ext: str) -> str:
+    name = re.sub(r"[^a-z0-9]+", "-", (brand.name if brand else "post").lower()).strip("-") or "post"
+    return f"{name}-{post.platform}-{post.created_at:%Y%m%d}-{str(post.id)[:6]}.{ext}"
+
+
 @router.get("/{post_id}/image", response_class=Response,
-            responses={200: {"content": {"image/png": {}}}})
-async def get_image(post_id: uuid.UUID, db: AsyncSession = Depends(get_db),
+            responses={200: {"content": {"image/png": {}, "image/jpeg": {}}}})
+async def get_image(post_id: uuid.UUID, format: Literal["png", "jpeg"] = "png", download: bool = False,
+                    db: AsyncSession = Depends(get_db),
                     org: Organization = Depends(current_org), store: Storage = Depends(get_store)) -> Response:
-    """The post's designed image (a PNG). Posts without one (text posts, or image making failed) answer 404."""
+    """The post's designed image: PNG, or ?format=jpeg (what Instagram takes). ?download=1 saves it with a
+    readable file name. Posts without one (text posts, or image making failed) answer 404."""
     post = await _post_or_404(db, org, post_id)
     key = (post.image or {}).get("key")
     if not key:
@@ -91,9 +125,15 @@ async def get_image(post_id: uuid.UUID, db: AsyncSession = Depends(get_db),
         data = store.read_bytes(key)
     except FileNotFoundError:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "the image file is missing")
+    media = "image/png"
+    if format == "jpeg":
+        data, media = to_jpeg(data), "image/jpeg"
     # Each version has its own URL (?v=), so it can be cached; private: it belongs to one organization.
-    return Response(data, media_type="image/png",
-                    headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+    headers = {"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"}
+    if download:
+        ext = "jpg" if format == "jpeg" else "png"
+        headers["Content-Disposition"] = f'attachment; filename="{_filename(await db.get(Brand, post.brand_id), post, ext)}"'
+    return Response(data, media_type=media, headers=headers)
 
 
 @router.post("/{post_id}/image", response_model=RunOut, status_code=status.HTTP_202_ACCEPTED)

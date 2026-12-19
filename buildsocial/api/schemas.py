@@ -4,8 +4,9 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 
+from buildsocial.agents.content import PLATFORM_RULES
 from buildsocial.db.models import Asset, AssetKind, Brand, Conversation, Message, Post, Run
 from buildsocial.schemas import BrandProfile, ContentPlan, PostDraft, Review
 
@@ -77,7 +78,7 @@ class PostSummary(BaseModel):
 
     id: uuid.UUID
     brand_id: uuid.UUID
-    status: str  # pending / approved / rejected
+    status: str  # pending / approved / rejected / posted
     platform: str
     topic: str
     hook: str
@@ -85,12 +86,14 @@ class PostSummary(BaseModel):
     revisions: int  # how many earlier drafts there are
     created_at: datetime
     decided_at: datetime | None
+    posted_at: datetime | None = None
 
     @classmethod
     def from_row(cls, p: Post) -> "PostSummary":
         return cls(id=p.id, brand_id=p.brand_id, status=p.status, platform=p.platform, topic=p.topic,
                    hook=p.draft.get("hook", ""), open_issues=len(p.review.get("issues", [])),
-                   revisions=len(p.history), created_at=p.created_at, decided_at=p.decided_at)
+                   revisions=len(p.history), created_at=p.created_at, decided_at=p.decided_at,
+                   posted_at=p.posted_at)
 
 
 class PostImageOut(BaseModel):
@@ -134,6 +137,7 @@ class PostOut(BaseModel):
     platform: str
     topic: str
     full_text: str  # exactly as it would be published
+    caption_max: int  # the platform's caption limit (characters)
     draft: PostDraft
     review: Review  # open issues on the current draft
     plan: ContentPlan
@@ -144,15 +148,29 @@ class PostOut(BaseModel):
     updated_at: datetime
     decided_at: datetime | None
     image: PostImageOut | None = None  # single_image posts: the designed image
+    posted_at: datetime | None = None
+    posted_url: str | None = None  # the live post, if the person gave its link
 
     @classmethod
     def from_row(cls, p: Post) -> "PostOut":
         draft = PostDraft.model_validate(p.draft)
         return cls(id=p.id, brand_id=p.brand_id, run_id=p.run_id, status=p.status, platform=p.platform,
-                   topic=p.topic, full_text=draft.full_text, draft=draft, review=Review.model_validate(p.review),
+                   topic=p.topic, full_text=draft.full_text, caption_max=PLATFORM_RULES[p.platform].post_max, draft=draft, review=Review.model_validate(p.review),
                    plan=ContentPlan.model_validate(p.plan), facts=p.facts, history=p.history,
                    feedback=p.feedback, created_at=p.created_at, updated_at=p.updated_at,
-                   decided_at=p.decided_at, image=PostImageOut.from_row(p))
+                   decided_at=p.decided_at, image=PostImageOut.from_row(p), posted_at=p.posted_at,
+                   posted_url=p.posted_url)
+
+
+class PostedIn(BaseModel):
+    url: HttpUrl | None = Field(default=None, description="Link to the live post (optional)")
+
+    @field_validator("url")
+    @classmethod
+    def _https_and_short(cls, v: HttpUrl | None) -> HttpUrl | None:
+        if v is not None and (v.scheme != "https" or len(str(v)) > 500):
+            raise ValueError("the link must be an https address of at most 500 characters")
+        return v
 
 
 class DecisionIn(BaseModel):

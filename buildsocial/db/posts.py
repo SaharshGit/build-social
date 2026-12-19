@@ -83,6 +83,29 @@ async def decide(db: AsyncSession, post: Post, status: PostStatus, reason: str |
     return post
 
 
+async def mark_posted(db: AsyncSession, post: Post, url: str | None) -> Post:
+    """An approved post is live on the platform. Marking it again only updates the link."""
+    if post.status not in (PostStatus.APPROVED, PostStatus.POSTED):
+        raise InvalidTransition(f"only approved posts can be marked as posted (this one is {post.status})")
+    if post.status == PostStatus.APPROVED:
+        post.status = PostStatus.POSTED
+        post.posted_at = datetime.now(timezone.utc)
+    post.posted_url = url
+    await db.flush()
+    await db.refresh(post)
+    return post
+
+
+async def unmark_posted(db: AsyncSession, post: Post) -> Post:
+    """Undo "posted" (marked by mistake): back to approved."""
+    if post.status != PostStatus.POSTED:
+        raise InvalidTransition(f"this post isn't marked as posted (it is {post.status})")
+    post.status, post.posted_at, post.posted_url = PostStatus.APPROVED, None, None
+    await db.flush()
+    await db.refresh(post)
+    return post
+
+
 async def active_revision(db: AsyncSession, post_id: uuid.UUID) -> Run | None:
     """A revision of this post that is queued or running (only one at a time)."""
     result = await db.execute(select(Run).where(

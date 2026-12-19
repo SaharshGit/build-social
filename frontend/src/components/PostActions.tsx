@@ -36,7 +36,9 @@ export default function PostActions({ post }: { post: Post }) {
   if (post.status !== 'pending') {
     return (
       <div className={`decision decision-${post.status}`}>
-        {post.status === 'approved' ? '✓ Approved' : '✗ Rejected'} {timeAgo(post.decided_at)}
+        {post.status === 'posted'
+          ? `✓ Posted ${timeAgo(post.posted_at ?? null)}`
+          : `${post.status === 'approved' ? '✓ Approved' : '✗ Rejected'} ${timeAgo(post.decided_at)}`}
       </div>
     )
   }

@@ -85,3 +85,12 @@ def for_model(data: bytes, max_side: int = 1024) -> tuple[bytes, str]:
         out = BytesIO()
         im.save(out, "JPEG", quality=85)
     return out.getvalue(), "image/jpeg"
+
+
+def to_jpeg(png: bytes, quality: int = 92) -> bytes:
+    """A plain baseline JPEG of a rendered post (Instagram accepts only JPEG; no metadata)."""
+    with Image.open(BytesIO(png)) as im:
+        rgb = im.convert("RGB")
+    out = BytesIO()
+    rgb.save(out, "JPEG", quality=quality, optimize=True)
+    return out.getvalue()

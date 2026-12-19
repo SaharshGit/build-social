@@ -6,6 +6,7 @@ import Highlighted from '../components/Highlighted'
 import PostImage from '../components/PostImage'
 import FeedbackChecks, { latestChecks, type Note } from '../components/FeedbackChecks'
 import PostActions from '../components/PostActions'
+import ReadyToPost from '../components/ReadyToPost'
 import { PLATFORM_LABELS, timeAgo } from '../lib/format'
 
 // facts/history/feedback are stored as free-form JSON on the backend; these describe their shape.
@@ -46,6 +47,7 @@ export default function PostDetail() {
       </div>
       <p className="muted">Topic: {p.topic}</p>
       <PostActions post={p} />
+      <ReadyToPost post={p} />
       {(() => {
         const last = latestChecks(p.feedback)
         return last && <FeedbackChecks checks={last.checks} />

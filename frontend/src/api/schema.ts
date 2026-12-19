@@ -316,6 +316,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/posts/{post_id}/posted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark Posted
+         * @description You posted this approved post on the platform yourself. Optionally give the live post's link.
+         */
+        post: operations["mark_posted_posts__post_id__posted_post"];
+        /**
+         * Unmark Posted
+         * @description Undo "posted" (marked by mistake): the post is approved again.
+         */
+        delete: operations["unmark_posted_posts__post_id__posted_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/posts/{post_id}/image": {
         parameters: {
             query?: never;
@@ -325,7 +349,8 @@ export interface paths {
         };
         /**
          * Get Image
-         * @description The post's designed image (a PNG). Posts without one (text posts, or image making failed) answer 404.
+         * @description The post's designed image: PNG, or ?format=jpeg (what Instagram takes). ?download=1 saves it with a
+         *     readable file name. Posts without one (text posts, or image making failed) answer 404.
          */
         get: operations["get_image_posts__post_id__image_get"];
         put?: never;
@@ -1060,6 +1085,8 @@ export interface components {
             topic: string;
             /** Full Text */
             full_text: string;
+            /** Caption Max */
+            caption_max: number;
             draft: components["schemas"]["PostDraft"];
             review: components["schemas"]["Review"];
             plan: components["schemas"]["ContentPlan"];
@@ -1088,12 +1115,16 @@ export interface components {
             /** Decided At */
             decided_at: string | null;
             image?: components["schemas"]["PostImageOut"] | null;
+            /** Posted At */
+            posted_at?: string | null;
+            /** Posted Url */
+            posted_url?: string | null;
         };
         /**
          * PostStatus
          * @enum {string}
          */
-        PostStatus: "pending" | "approved" | "rejected";
+        PostStatus: "pending" | "approved" | "rejected" | "posted";
         /**
          * PostSummary
          * @description One row in the review queue.
@@ -1128,6 +1159,16 @@ export interface components {
             created_at: string;
             /** Decided At */
             decided_at: string | null;
+            /** Posted At */
+            posted_at?: string | null;
+        };
+        /** PostedIn */
+        PostedIn: {
+            /**
+             * Url
+             * @description Link to the live post (optional)
+             */
+            url?: string | null;
         };
         /**
          * Product
@@ -2062,7 +2103,42 @@ export interface operations {
             };
         };
     };
-    get_image_posts__post_id__image_get: {
+    mark_posted_posts__post_id__posted_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PostedIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unmark_posted_posts__post_id__posted_delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -2079,7 +2155,42 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["PostOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_image_posts__post_id__image_get: {
+        parameters: {
+            query?: {
+                format?: "png" | "jpeg";
+                download?: boolean;
+            };
+            header?: never;
+            path: {
+                post_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "image/png": unknown;
+                    "image/jpeg": unknown;
                 };
             };
             /** @description Validation Error */

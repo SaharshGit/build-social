@@ -17,6 +17,7 @@ const STATUS_CLASS: Record<string, string> = {
   pending: 'badge-warn',
   approved: 'badge-ok',
   rejected: 'badge-bad',
+  posted: 'badge-ok',
   queued: 'badge-muted',
   running: 'badge-warn',
   done: 'badge-ok',
