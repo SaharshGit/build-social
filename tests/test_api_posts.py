@@ -113,3 +113,34 @@ async def test_cannot_revise_a_decided_post(client, pending_post):
 
 async def test_feedback_must_say_something(client, pending_post):
     assert (await client.post(f"/posts/{pending_post}/revise", json={"feedback": ""})).status_code == 422
+
+
+# --- ready to post: posted by hand, with an optional link --------------------------------------------
+
+
+async def test_an_approved_post_can_be_marked_posted_with_its_link(client, pending_post):
+    p = (await client.get(f"/posts/{pending_post}")).json()
+    assert p["caption_max"] == 2200 and p["posted_at"] is None  # Instagram's caption limit
+    early = await client.post(f"/posts/{pending_post}/posted")
+    assert early.status_code == 409 and "only approved posts" in early.json()["detail"]
+
+    await client.post(f"/posts/{pending_post}/approve")
+    r = await client.post(f"/posts/{pending_post}/posted", json={"url": "https://www.instagram.com/p/abc123/"})
+    assert r.status_code == 200 and r.json()["status"] == "posted" and r.json()["posted_at"]
+    assert r.json()["posted_url"] == "https://www.instagram.com/p/abc123/"
+    assert [x["id"] for x in (await client.get("/posts?status=posted")).json()] == [pending_post]
+
+    # Marking again only changes the link; undo goes back to approved.
+    first_time = r.json()["posted_at"]
+    again = (await client.post(f"/posts/{pending_post}/posted", json={})).json()
+    assert again["posted_url"] is None and again["posted_at"] == first_time
+    undone = (await client.delete(f"/posts/{pending_post}/posted")).json()
+    assert (undone["status"], undone["posted_at"], undone["posted_url"]) == ("approved", None, None)
+    assert (await client.delete(f"/posts/{pending_post}/posted")).status_code == 409
+
+
+@pytest.mark.parametrize("url", ["http://instagram.com/p/x", "javascript:alert(1)", "not a link",
+                                 "https://x.com/" + "a" * 500])
+async def test_a_posted_link_must_be_a_short_https_address(client, pending_post, url):
+    await client.post(f"/posts/{pending_post}/approve")
+    assert (await client.post(f"/posts/{pending_post}/posted", json={"url": url})).status_code == 422

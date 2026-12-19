@@ -176,6 +176,7 @@ details .post-text { margin-top: 0.5rem; }
 .decision { margin: 0.5rem 0 1rem; font-weight: 700; }
 .decision-approved { color: var(--text); }
 .decision-rejected { color: var(--bad); }
+.decision-posted { color: var(--text); }
 .donts li::marker { content: '✗  '; color: var(--bad); }
 blockquote.example { margin: 0 0 0.5rem; font-style: italic; }
 
@@ -428,3 +429,12 @@ blockquote.example { margin: 0 0 0.5rem; font-style: italic; }
 .image-checks { margin-top: 0.6rem; max-width: 560px; }
 .image-checks summary { cursor: pointer; font-size: 0.9rem; }
 .image-checks ul { list-style: none; padding: 0; margin: 0.5rem 0; display: grid; gap: 0.25rem; }
+
+/* Ready to post: an approved post's download, caption and "posted" step */
+.ready-to-post { margin: 1rem 0; max-width: 720px; }
+.ready-to-post h2 { margin-top: 0; }
+.ready-steps { display: flex; gap: 1.4rem; flex-wrap: wrap; padding-left: 1.1rem; margin: 0 0 0.8rem; }
+.ready-row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; margin: 0.6rem 0; }
+.ready-link { flex: 1; min-width: 220px; }
+.caption-box { white-space: pre-wrap; font-family: inherit; font-size: 0.9rem; max-height: 260px; overflow: auto;
+               background: var(--bg, #fff); border: 1.5px solid var(--soft-line); border-radius: 8px; padding: 0.8rem; margin: 0; }

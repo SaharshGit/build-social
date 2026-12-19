@@ -54,7 +54,8 @@ class PostStatus(StrEnum):
     PENDING = "pending"    # waiting for a person
     APPROVED = "approved"
     REJECTED = "rejected"
-    # later: SCHEDULED, PUBLISHED
+    POSTED = "posted"      # live on the platform (posted by hand for now; direct publishing later)
+    # later: SCHEDULED
 
 
 def new_id() -> uuid.UUID:
@@ -178,6 +179,8 @@ class Post(Timestamps, Base):
     # The post's designed image (single_image posts): where the PNG is stored, how it was designed, what the
     # checks found. {"error": ...} if making it failed. None for text posts. See imaging.py.
     image: Mapped[dict[str, Any] | None]
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # marked as posted when
+    posted_url: Mapped[str | None] = mapped_column(String(500))  # the live post's link, if given
 
 
 class MessageRole(StrEnum):

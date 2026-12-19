@@ -100,3 +100,16 @@ async def test_try_another_layout_queues_a_run_and_the_worker_changes_the_image(
     img = (await client.get(f"/posts/{post_id}")).json()["image"]
     assert (img["layout"], img["version"]) == ("framed", 2)
     assert (await client.get(img["url"])).status_code == 200
+
+
+async def test_the_image_downloads_as_png_or_jpeg_with_a_readable_name(client, db_maker, store):  # noqa: F811
+    _, run, _ = await make_image_post(client, db_maker, store, [design(layout="type_led", field_role="accent")],
+                                      [verdict("Baarish wali shaam?", "Warm cup.")])
+    url = (await client.get(f"/posts/{run['post_id']}")).json()["image"]["url"]
+    jpeg = await client.get(url + "&format=jpeg&download=1")
+    assert jpeg.status_code == 200 and jpeg.headers["content-type"] == "image/jpeg" and jpeg.content[:3] == b"\xff\xd8\xff"
+    disposition = jpeg.headers["content-disposition"]
+    assert disposition.startswith('attachment; filename="brew-house-instagram-') and disposition.endswith('.jpg"')
+    png = await client.get(url)
+    assert png.headers["content-type"] == "image/png" and "content-disposition" not in png.headers
+    assert (await client.get(url + "&format=gif")).status_code == 422

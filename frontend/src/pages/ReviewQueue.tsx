@@ -6,7 +6,8 @@ import { PLATFORM_LABELS, timeAgo } from '../lib/format'
 
 const STATUSES = [
   { value: 'pending', label: 'Waiting' },
-  { value: 'approved', label: 'Approved' },
+  { value: 'approved', label: 'Ready to post' },
+  { value: 'posted', label: 'Posted' },
   { value: 'rejected', label: 'Rejected' },
   { value: '', label: 'All' },
 ]
