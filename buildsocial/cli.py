@@ -154,8 +154,8 @@ def main(argv: list[str] | None = None) -> int:
     api.add_argument("--port", type=int, default=8000)
     api.add_argument("--reload", action="store_true", help="restart automatically when code changes")
 
-    wk = commands.add_parser("worker", help="process queued pipeline runs (started via the API)")
-    wk.add_argument("--once", action="store_true", help="process at most one queued run, then exit")
+    wk = commands.add_parser("worker", help="process queued pipeline runs (started via the API) and start due schedules")
+    wk.add_argument("--once", action="store_true", help="start due schedules, process at most one queued run, then exit")
     wk.add_argument("--poll", type=float, default=2.0, help="seconds between queue checks when idle")
 
     imp = commands.add_parser("import-brands", help="load brand YAML files into the database (create or update)")
@@ -529,12 +529,13 @@ async def run_image_evals(args: argparse.Namespace) -> int:
 
 async def run_worker(args: argparse.Namespace) -> int:
     from buildsocial.db.session import engine
-    from buildsocial.worker import WorkerDeps, process_one, run_forever
+    from buildsocial.worker import WorkerDeps, process_one, run_forever, start_due_schedules
 
     no_trace = argparse.Namespace(no_trace=False)
     deps = WorkerDeps(cache=store(), tracer_for=lambda run_id: new_tracer(no_trace, f"run_{str(run_id)[:8]}"))
     try:
         if args.once:
+            await start_due_schedules(deps)
             if await process_one(deps) is None:
                 print("no queued runs")
         else:

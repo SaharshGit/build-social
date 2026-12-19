@@ -42,8 +42,8 @@ async def get_run(
 @router.get("/runs", response_model=list[RunOut])
 async def list_runs(
     brand_id: uuid.UUID | None = None, status: RunStatus | None = None, limit: int = 50,
-    db: AsyncSession = Depends(get_db), org: Organization = Depends(current_org),
+    schedule_id: uuid.UUID | None = None, db: AsyncSession = Depends(get_db), org: Organization = Depends(current_org),
 ):
-    """Most recent first. Filter by brand and/or status (e.g. ?status=queued)."""
-    runs = await run_ops.list_runs(db, org, brand_id, status, min(limit, 200))
+    """Most recent first. Filter by brand, status (e.g. ?status=queued) and/or the schedule that started them."""
+    runs = await run_ops.list_runs(db, org, brand_id, status, min(limit, 200), schedule_id)
     return [RunOut.from_row(r, await run_ops.post_id_for(db, r)) for r in runs]

@@ -7,7 +7,7 @@ separate worker process (`buildsocial worker`), so every request returns quickly
 
 from fastapi import FastAPI
 
-from buildsocial.api.routes import assets, brands, conversations, health, posts, runs, style
+from buildsocial.api.routes import assets, brands, conversations, health, posts, runs, schedules, style
 
 
 def create_app() -> FastAPI:
@@ -24,6 +24,7 @@ def create_app() -> FastAPI:
     app.include_router(runs.router)
     app.include_router(posts.router)
     app.include_router(conversations.router)
+    app.include_router(schedules.router)
     return app
 
 

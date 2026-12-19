@@ -1,14 +1,16 @@
 """Shapes of API responses. Requests reuse the agents' own types (e.g. BrandProfile)."""
 
 import uuid
-from datetime import datetime
-from typing import Any
+import re
+from datetime import datetime, timezone
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field, HttpUrl, field_validator
+from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 
 from buildsocial.agents.content import PLATFORM_RULES
-from buildsocial.db.models import Asset, AssetKind, Brand, Conversation, Message, Post, Run
-from buildsocial.schemas import BrandProfile, ContentPlan, PostDraft, Review
+from buildsocial.db.models import Asset, AssetKind, Brand, Conversation, Message, Post, Run, Schedule
+from buildsocial.schemas import BrandProfile, ContentPlan, PostBrief, PostDraft, Review
 
 
 class BrandSummary(BaseModel):
@@ -61,6 +63,7 @@ class RunOut(BaseModel):
     post_id: uuid.UUID | None  # set when done
     trigger: str | None  # chat / form / schedule; None for old runs
     conversation_id: uuid.UUID | None  # chat runs: which chat
+    schedule_id: uuid.UUID | None  # schedule runs: which schedule
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
@@ -69,7 +72,7 @@ class RunOut(BaseModel):
     def from_row(cls, r: Run, post_id: uuid.UUID | None = None) -> "RunOut":
         return cls(id=r.id, brand_id=r.brand_id, kind=r.kind, status=r.status, brief=r.brief,
                    current_step=r.current_step, steps=r.steps, cost=r.cost, error=r.error, post_id=post_id,
-                   trigger=r.trigger, conversation_id=r.conversation_id,
+                   trigger=r.trigger, conversation_id=r.conversation_id, schedule_id=r.schedule_id,
                    created_at=r.created_at, started_at=r.started_at, finished_at=r.finished_at)
 
 
@@ -266,3 +269,76 @@ class AssetUpdate(BaseModel):
     product: str | None = None
     description: str | None = Field(default=None, max_length=2000)
     in_library: bool | None = None
+
+
+SCHEDULE_ZONE = "Asia/Kolkata"  # India time, for now the only time zone schedules use
+TIME_OF_DAY = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+class ScheduleIn(BaseModel):
+    """A new or edited schedule: the New post form's brief, plus when to build it."""
+
+    brand_id: uuid.UUID
+    name: str | None = Field(None, max_length=200)  # defaults to the brief's topic
+    brief: PostBrief
+    repeat: Literal["once", "weekly"]
+    run_at: datetime | None = None  # once: when (without an offset it's read as India time)
+    weekdays: list[int] = Field(default_factory=list)  # weekly: 0 = Monday ... 6 = Sunday
+    time_of_day: str | None = None  # weekly: "HH:MM", India time
+
+    @model_validator(mode="after")
+    def _timing(self) -> "ScheduleIn":
+        if self.repeat == "once":
+            if self.run_at is None:
+                raise ValueError("a one-off schedule needs run_at")
+            if self.run_at.tzinfo is None:
+                self.run_at = self.run_at.replace(tzinfo=ZoneInfo(SCHEDULE_ZONE))
+            self.run_at = self.run_at.astimezone(timezone.utc)
+            if self.run_at <= datetime.now(timezone.utc):
+                raise ValueError("run_at is in the past")
+            self.weekdays, self.time_of_day = [], None
+        else:
+            if not self.weekdays or any(d not in range(7) for d in self.weekdays):
+                raise ValueError("a weekly schedule needs weekdays, each 0 (Monday) to 6 (Sunday)")
+            if not self.time_of_day or not TIME_OF_DAY.match(self.time_of_day):
+                raise ValueError("time_of_day must be HH:MM (24-hour)")
+            self.weekdays, self.run_at = sorted(set(self.weekdays)), None
+        return self
+
+
+class LastRun(BaseModel):
+    id: uuid.UUID
+    status: str
+    post_id: uuid.UUID | None
+    created_at: datetime
+
+
+class ScheduleOut(BaseModel):
+    id: uuid.UUID
+    brand_id: uuid.UUID
+    name: str
+    brief: PostBrief
+    repeat: str
+    run_at: datetime | None
+    weekdays: list[int]
+    time_of_day: str | None
+    time_zone: str
+    active: bool
+    state: Literal["active", "paused", "finished"]  # finished: a one-off that has run
+    next_run_at: datetime | None
+    last_run_at: datetime | None
+    last_error: str | None
+    last_run: LastRun | None
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def from_row(cls, s: Schedule, last: LastRun | None = None) -> "ScheduleOut":
+        state = "paused" if not s.active else "active" if s.next_run_at else "finished"
+        def utc(t: datetime | None) -> datetime | None:  # always with its offset (SQLite drops it)
+            return t if t is None or t.tzinfo else t.replace(tzinfo=timezone.utc)
+        return cls(id=s.id, brand_id=s.brand_id, name=s.name, brief=PostBrief.model_validate(s.brief),
+                   repeat=s.repeat, run_at=utc(s.run_at), weekdays=s.weekdays, time_of_day=s.time_of_day,
+                   time_zone=s.time_zone, active=s.active, state=state, next_run_at=utc(s.next_run_at),
+                   last_run_at=utc(s.last_run_at), last_error=s.last_error, last_run=last,
+                   created_at=s.created_at, updated_at=s.updated_at)

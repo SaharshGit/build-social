@@ -45,11 +45,13 @@ async def get_run(db: AsyncSession, org: Organization, run_id: uuid.UUID) -> Run
 
 async def list_runs(
     db: AsyncSession, org: Organization, brand_id: uuid.UUID | None = None, status: str | None = None,
-    limit: int = 50,
+    limit: int = 50, schedule_id: uuid.UUID | None = None,
 ) -> list[Run]:
     q = select(Run).join(Brand, Run.brand_id == Brand.id).where(Brand.organization_id == org.id)
     if brand_id:
         q = q.where(Run.brand_id == brand_id)
+    if schedule_id:
+        q = q.where(Run.schedule_id == schedule_id)
     if status:
         q = q.where(Run.status == status)
     result = await db.execute(q.order_by(Run.created_at.desc()).limit(limit))
