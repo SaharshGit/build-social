@@ -7,6 +7,7 @@
     conversations  one chat thread with the BuildSocial assistant
     messages       what was said in a conversation, in order, with attachments (run / post cards)
     assets         uploaded images (logo, product photos...): a row here, the file in the bucket
+    schedules      a post brief built again on a timetable (once, or on chosen weekdays at a time)
 
 Large, write-once data (traces, research cache, media) stays in the bucket, not here.
 Schema changes go through Alembic migrations (migrations/), never by editing tables by hand.
@@ -47,7 +48,7 @@ class RunTrigger(StrEnum):
 
     CHAT = "chat"          # the chat assistant (conversation_id says which chat)
     FORM = "form"          # the app's New post form or a post's Revise button
-    SCHEDULE = "schedule"  # a schedule (coming)
+    SCHEDULE = "schedule"  # a schedule (schedule_id says which)
 
 
 class PostStatus(StrEnum):
@@ -156,8 +157,40 @@ class Run(Timestamps, Base):
     trigger: Mapped[str | None] = mapped_column(String(20))  # RunTrigger; None for runs from before it existed
     # Chat runs: the chat that asked for it. Deleting the chat keeps the run.
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("conversations.id", ondelete="SET NULL", name="fk_runs_conversation_id"))
+    # Schedule runs: the schedule that started it. Deleting the schedule keeps the run.
+    schedule_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("schedules.id", ondelete="SET NULL", name="fk_runs_schedule_id"), index=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ScheduleRepeat(StrEnum):
+    ONCE = "once"      # one build at run_at
+    WEEKLY = "weekly"  # a build on each chosen weekday at time_of_day, in the schedule's time zone
+
+
+class Schedule(Timestamps, Base):
+    """The New post form's brief, built again on a timetable. Each time it comes due, the worker queues an
+    ordinary pipeline run (trigger "schedule"), so its posts go through Reviews like any other."""
+
+    __tablename__ = "schedules"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
+    brand_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("brands.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    brief: Mapped[dict[str, Any]]  # the PostBrief, exactly as the New post form sends it
+    repeat: Mapped[str] = mapped_column(String(10))  # ScheduleRepeat
+    run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # once: when
+    weekdays: Mapped[list[Any]] = mapped_column(default=list)  # weekly: 0 = Monday ... 6 = Sunday
+    time_of_day: Mapped[str | None] = mapped_column(String(5))  # weekly: "HH:MM" in time_zone
+    time_zone: Mapped[str] = mapped_column(String(50), default="Asia/Kolkata")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)  # False = paused
+    # When it next comes due. The worker looks for active schedules with this in the past, so it's indexed.
+    # None = nothing left to do (a "once" schedule that has run).
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)  # why it couldn't start a build (it was paused)
 
 
 class Post(Timestamps, Base):

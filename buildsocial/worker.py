@@ -6,6 +6,9 @@ The API only creates runs (status "queued") and returns immediately; this proces
 slow part: run the pipeline, write progress into the runs table after every step, then save
 the post (run "done") or the error (run "failed"). Several workers can run at once: each
 run is claimed with a row lock, so no run is processed twice.
+
+Between runs it also starts schedules that have come due (`start_due_schedules`): each one queues an
+ordinary run, which the next pass then builds.
 """
 
 import asyncio
@@ -19,6 +22,7 @@ from datetime import timedelta
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from buildsocial.db import runs as run_ops
+from buildsocial.db import schedules as schedule_ops
 from buildsocial.db.models import Brand, Post, Run, RunKind
 from buildsocial.db.posts import apply_revision, create_post_from_result, result_from_post
 from buildsocial.db.session import session as db_session
@@ -113,6 +117,35 @@ async def process_one(deps: WorkerDeps) -> uuid.UUID | None:
     return run_id
 
 
+async def start_due_schedules(deps: WorkerDeps) -> list[uuid.UUID]:
+    """Queue a build for every schedule that has come due. Returns the queued runs' ids.
+
+    Each schedule gets its own short transaction: the claim, the new run and the next time are committed
+    together, so a crash can't queue a build without moving the schedule on (or the other way round).
+    A schedule that can't start a build is paused with the reason, so it doesn't fail again every pass.
+    """
+    queued: list[uuid.UUID] = []
+    failed: set[uuid.UUID] = set()
+    while True:
+        schedule_id = None
+        try:
+            async with deps.session() as db:
+                s = await schedule_ops.claim_due(db, run_ops.now())
+                if s is None or s.id in failed:
+                    return queued
+                schedule_id, name = s.id, s.name
+                run = await schedule_ops.fire(db, s, run_ops.now())
+                queued.append(run.id)
+            deps.log(f"schedule {schedule_id} ({name}): queued run {run.id}")
+        except Exception as e:
+            if schedule_id is None:
+                raise
+            failed.add(schedule_id)  # guard: never loop on the same schedule within one pass
+            async with deps.session() as db:
+                await schedule_ops.pause_with_error(db, schedule_id, f"{type(e).__name__}: {e}")
+            deps.log(f"schedule {schedule_id}: PAUSED, couldn't start a build: {type(e).__name__}: {e}")
+
+
 async def run_forever(deps: WorkerDeps, poll_seconds: float = 2.0, stale_after: timedelta = timedelta(minutes=15)):
     async with deps.session() as db:
         stale = await run_ops.fail_stale_runs(db, stale_after)
@@ -120,5 +153,9 @@ async def run_forever(deps: WorkerDeps, poll_seconds: float = 2.0, stale_after: 
         deps.log(f"marked {stale} stuck run(s) as failed (their worker stopped mid-run)")
     deps.log(f"worker ready: checking for queued runs every {poll_seconds:g}s (Ctrl+C to stop)")
     while True:
+        try:
+            await start_due_schedules(deps)
+        except Exception as e:  # e.g. the database is briefly unreachable: try again next pass
+            deps.log(f"checking schedules failed: {type(e).__name__}: {e}")
         if await process_one(deps) is None:
             await asyncio.sleep(poll_seconds)  # queue empty: wait a little before checking again
