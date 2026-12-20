@@ -22,6 +22,9 @@ export type Style = components['schemas']['StyleOut']
 export type PostImage = components['schemas']['PostImageOut']
 export type Schedule = components['schemas']['ScheduleOut']
 export type ScheduleIn = components['schemas']['ScheduleIn']
+export type Me = components['schemas']['Me']
+export type AuthConfig = components['schemas']['AuthConfig']
+export type AdminUser = components['schemas']['UserRow']
 
 /** An error the API returned, with its status code and FastAPI's "detail" message. */
 export class ApiError extends Error {

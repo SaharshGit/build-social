@@ -24,6 +24,9 @@ export const PencilIcon = ({ size = 18 }: P) => <svg {...base(size)}><path d="M4
 export const TrashIcon = ({ size = 18 }: P) => (
   <svg {...base(size)}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>
 )
+export const UsersIcon = ({ size = 22 }: P) => (
+  <svg {...base(size)}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5" /><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.7.8 2.7 2.6 3 5.2" /></svg>
+)
 
 /** The split-circle mark from the design: black half on the left, grey half on the right. */
 export function LogoMark({ size = 26 }: P) {

@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from buildsocial.db.models import Brand, Organization
 from buildsocial.schemas import BrandProfile
 
-# Until login exists, everything belongs to one organization (created on first use).
+# The workspace from before sign-in existed (created on first use). The command line works in it, and the
+# first admin to sign in takes it over (db/users.py).
 DEFAULT_ORG_NAME = "Default organization"
 
 

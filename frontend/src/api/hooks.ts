@@ -4,7 +4,56 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api, upload, type Asset, type AssetKind, type Style, type Brand, type BrandProfile, type BrandSummary, type Brief, type ChatTurn, type Conversation, type ConversationSummary,
   type Health, type Post, type PostSummary, type Run, type Schedule, type ScheduleIn,
+  type AdminUser, type AuthConfig, type Me, ApiError,
 } from './client'
+
+/** Who is signed in, and how much of their spending limit they've used. null = no one (show the login page). */
+export function useMe() {
+  return useQuery({
+    queryKey: ['me'],
+    queryFn: async (): Promise<Me | null> => {
+      try {
+        return await api<Me>('/auth/me')
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) return null
+        throw e
+      }
+    },
+    retry: false,
+    refetchInterval: 20_000, // keeps "₹X of ₹10 used" up to date while builds run
+  })
+}
+
+export function useAuthConfig() {
+  return useQuery({ queryKey: ['auth-config'], queryFn: () => api<AuthConfig>('/auth/config'), staleTime: Infinity })
+}
+
+/** Send Google's ID token to the API; it answers with a session cookie and who signed in. */
+export function useGoogleSignIn() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (credential: string) => api<Me>('/auth/google', { method: 'POST', body: { credential } }),
+    onSuccess: (me) => {
+      qc.clear() // nothing cached from another account may show
+      qc.setQueryData(['me'], me)
+    },
+  })
+}
+
+export function useSignOut() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<void>('/auth/logout', { method: 'POST' }),
+    onSettled: () => {
+      qc.clear()
+      qc.setQueryData(['me'], null)
+    },
+  })
+}
+
+export function useAdminUsers() {
+  return useQuery({ queryKey: ['admin', 'users'], queryFn: () => api<AdminUser[]>('/admin/users') })
+}
 
 export type HealthState = 'ok' | 'database-down' | 'api-down'
 

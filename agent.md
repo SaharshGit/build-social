@@ -45,7 +45,8 @@
   (`uv run alembic upgrade head`). DATABASE_URL in .env; only it changes for Cloud SQL later.
   Step 2 done: FastAPI app (`buildsocial/api/`), GET /health, brand CRUD at /brands (body = BrandProfile),
   `buildsocial api` (http://127.0.0.1:8000/docs), `buildsocial import-brands examples/*.yaml`.
-  No login yet: one default organization. API tests use in-memory SQLite (tests/conftest.py).
+  (Sign-in came later: Google sign-in, a workspace per user, a ₹10 spending limit; see auth.py, db/spend.py.)
+  API tests use in-memory SQLite (tests/conftest.py); they sign in as an admin in the default workspace.
   Step 3 done: POST /brands/{id}/runs (202, queued), GET /runs/{id} (live progress), GET /runs;
   `buildsocial worker` claims runs with SELECT ... FOR UPDATE SKIP LOCKED, runs the pipeline with an
   on_progress callback, saves the post (status pending) or the error; stuck runs failed on restart.

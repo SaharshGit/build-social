@@ -7,7 +7,8 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from buildsocial.db.models import Brand, Organization, Post, Run, RunKind, RunStatus, RunTrigger
+from buildsocial.db import spend as spend_ops
+from buildsocial.db.models import Brand, Organization, Post, Run, RunKind, RunStatus, RunTrigger, SpendKind
 from buildsocial.schemas import PostBrief
 
 
@@ -26,6 +27,8 @@ async def create_run(
     trigger: RunTrigger | None = None,
     conversation_id: uuid.UUID | None = None,
 ) -> Run:
+    # Every way of starting a build comes through here (API, chat, schedules), so the limit is checked once.
+    await spend_ops.check(db, brand.organization_id, spend_ops.run_estimate(kind, brief.model_dump(mode="json")))
     run = Run(brand_id=brand.id, kind=kind, brief=brief.model_dump(mode="json"), feedback=feedback,
               revises_post_id=revises_post_id, status=RunStatus.QUEUED, trigger=trigger,
               conversation_id=conversation_id)
@@ -102,6 +105,9 @@ async def record_progress(db: AsyncSession, run_id: uuid.UUID, label: str, summa
         cost = dict(run.cost)
         cost[summary["currency"]] = round(cost.get(summary["currency"], 0.0) + summary["cost"], 6)
         run.cost = cost
+        org_id = await spend_ops.org_of_brand(db, run.brand_id)
+        if org_id is not None:
+            await spend_ops.charge(db, org_id, SpendKind.BUILD, run.id, summary["cost"], summary["currency"])
     await db.flush()
 
 

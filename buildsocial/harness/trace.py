@@ -45,6 +45,8 @@ class Tracer:
         self.run_id = uuid.uuid4().hex[:8]
         self._cost_fn = cost_fn
         self._currency = currency
+        # Running cost per currency. scoped() copies share this dict, so it totals every step's calls.
+        self.costs: dict[str | None, float] = {}
 
     def event(self, type: str, **data: Any) -> None:
         record: dict[str, Any] = {
@@ -57,6 +59,7 @@ class Tracer:
         if isinstance(usage, Usage) and self._cost_fn is not None:
             record["cost"] = round(self._cost_fn(usage), 6)
             record["currency"] = self._currency
+            self.costs[self._currency] = self.costs.get(self._currency, 0.0) + record["cost"]
         # Convert now, not later: callers may keep changing the objects they passed in
         # (the agent loop appends to its message list after each call).
         record.update(_jsonable(data))

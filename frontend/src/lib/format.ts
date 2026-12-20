@@ -42,3 +42,6 @@ export function splitByQuotes(text: string, quotes: string[]): { text: string; m
   if (pos < text.length) parts.push({ text: text.slice(pos), marked: false })
   return parts
 }
+
+/** An amount in rupees, e.g. ₹3.10. */
+export const rupees = (amount: number) => `₹${amount.toFixed(2)}`

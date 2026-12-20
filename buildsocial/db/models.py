@@ -1,6 +1,9 @@
 """Database tables (SQLAlchemy models): the live state the API and worker work with.
 
-    organizations  the customer account (one for now; every row below belongs to one)
+    organizations  a workspace: each signed-in person gets their own; every row below belongs to one
+    users          people who sign in with Google (and the workspace they use)
+    login_sessions who is signed in: the session cookie's hashed token, until it expires
+    spend          what each model call cost a workspace, in rupees (for the prototype's spending limit)
     brands         a brand profile (what examples/*.yaml hold today)
     runs           one pipeline job: the worker's queue and its progress
     posts          the output and its lifecycle (pending -> approved / rejected; later scheduled, published)
@@ -18,7 +21,7 @@ from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -75,8 +78,64 @@ class Organization(Timestamps, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
     name: Mapped[str] = mapped_column(String(200))
+    # The most its model calls may cost in total, in rupees. None = no limit (the admin's workspace).
+    spend_limit_inr: Mapped[float | None] = mapped_column(Float)
 
     brands: Mapped[list["Brand"]] = relationship(back_populates="organization")
+
+
+class User(Timestamps, Base):
+    """Someone who signs in with Google. Created at their first sign-in; Google keeps the password."""
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
+    # Google's permanent id for the account ("sub"): emails can change, this can't.
+    google_sub: Mapped[str] = mapped_column(String(64), unique=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    picture: Mapped[str | None] = mapped_column(String(1000))
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    organization: Mapped[Organization] = relationship()
+
+
+class LoginSession(Base):
+    """One signed-in browser. The cookie holds a random token; only its SHA-256 is stored here, so a
+    leaked database can't be used to sign in. Signing out deletes the row."""
+
+    __tablename__ = "login_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SpendKind(StrEnum):
+    BUILD = "build"  # a pipeline step (new post, revision or another image layout)
+    CHAT = "chat"
+    PHOTO = "photo"  # reading an uploaded photo
+    STYLE = "style"  # reading a brand's style from its reference images
+
+
+class Spend(Base):
+    """What one model step cost a workspace. Summed for the spending limit."""
+
+    __tablename__ = "spend"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
+    organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # SpendKind
+    ref_id: Mapped[uuid.UUID | None]  # the run, conversation, asset or brand it was for
+    amount_inr: Mapped[float] = mapped_column(Float)  # converted at the configured dollar rate
+    cost: Mapped[float] = mapped_column(Float)  # as the model's price list gave it...
+    currency: Mapped[str | None] = mapped_column(String(10))  # ...in this currency
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now()
+    )
 
 
 class Brand(Timestamps, Base):
