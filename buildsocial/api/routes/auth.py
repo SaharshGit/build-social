@@ -86,8 +86,10 @@ async def sign_in_with_google(body: GoogleSignIn, response: Response, db: AsyncS
         raise HTTPException(status.HTTP_403_FORBIDDEN, "This Google account has no verified email.")
     if not settings.may_sign_in(email):
         raise HTTPException(status.HTTP_403_FORBIDDEN,
-                            f"{email} isn't on the list for this demo. Ask the owner to add you.")
+                            f"{email} isn't on the list for this demo.")
     user = await user_ops.sign_in(db, settings, claims)
+    if user.blocked:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This account has been blocked from the demo.")
     token = await user_ops.create_session(db, user, settings.session_days)
     response.set_cookie(SESSION_COOKIE, token, max_age=settings.session_days * 86_400, httponly=True,
                         secure=settings.cookie_secure, samesite="lax", path="/")

@@ -1,8 +1,8 @@
 """users, sign-in sessions and spend
 
-Revision ID: c2aa4a280aaa
+Revision ID: 8192f240c36b
 Revises: 6ebef3acd5cb
-Create Date: 2026-12-20 16:51:30.254593
+Create Date: 2026-12-20 17:22:58.620624
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = 'c2aa4a280aaa'
+revision: str = '8192f240c36b'
 down_revision: Union[str, Sequence[str], None] = '6ebef3acd5cb'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -42,6 +42,7 @@ def upgrade() -> None:
     sa.Column('picture', sa.String(length=1000), nullable=True),
     sa.Column('organization_id', sa.Uuid(), nullable=False),
     sa.Column('is_admin', sa.Boolean(), nullable=False),
+    sa.Column('blocked', sa.Boolean(), nullable=False),
     sa.Column('last_login_at', sa.DateTime(timezone=True), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.Column('updated_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),

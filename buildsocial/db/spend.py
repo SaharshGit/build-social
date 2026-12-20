@@ -5,7 +5,8 @@ photo and style readings). Before anything paid starts, `check` adds up:
 
     spent so far  +  what queued or running builds are still expected to cost  +  this action's estimate
 
-and refuses (OverBudget) if that would pass the workspace's limit. Counting queued builds matters:
+and refuses (OverBudget) if that would pass the workspace's limit (₹10), or the same sum over everyone
+would pass the demo's total budget (₹500), so open sign-up can't run up an unbounded bill. Counting queued builds matters:
 without it, someone could queue ten builds at once before the first one had cost anything.
 """
 
@@ -52,23 +53,31 @@ def _run_cost_inr(run: Run) -> float:
     return sum(to_inr(v, c) for c, v in (run.cost or {}).items())
 
 
-async def spent(db: AsyncSession, org_id: uuid.UUID) -> float:
-    total = await db.scalar(select(func.coalesce(func.sum(Spend.amount_inr), 0.0)).where(Spend.organization_id == org_id))
-    return round(float(total or 0.0), 4)
+async def spent(db: AsyncSession, org_id: uuid.UUID | None = None) -> float:
+    """What one workspace has spent; or, with no org_id, all workspaces that have a limit (admins don't count)."""
+    q = select(func.coalesce(func.sum(Spend.amount_inr), 0.0))
+    if org_id is not None:
+        q = q.where(Spend.organization_id == org_id)
+    else:
+        q = q.join(Organization, Spend.organization_id == Organization.id).where(Organization.spend_limit_inr.is_not(None))
+    return round(float(await db.scalar(q) or 0.0), 4)
 
 
-async def reserved(db: AsyncSession, org_id: uuid.UUID) -> float:
-    """What the workspace's queued and running builds are still expected to cost."""
-    runs = (await db.execute(
-        select(Run).join(Brand, Run.brand_id == Brand.id)
-        .where(Brand.organization_id == org_id, Run.status.in_([RunStatus.QUEUED, RunStatus.RUNNING]))
-    )).scalars()
+async def reserved(db: AsyncSession, org_id: uuid.UUID | None = None) -> float:
+    """What queued and running builds are still expected to cost: one workspace's, or (no org_id) all limited ones."""
+    q = select(Run).join(Brand, Run.brand_id == Brand.id).where(Run.status.in_([RunStatus.QUEUED, RunStatus.RUNNING]))
+    if org_id is not None:
+        q = q.where(Brand.organization_id == org_id)
+    else:
+        q = q.join(Organization, Brand.organization_id == Organization.id).where(
+            Organization.spend_limit_inr.is_not(None))
     # A running build's finished steps are already in `spend`; only the rest of its estimate is still to come.
-    return round(sum(max(run_estimate(r.kind) - _run_cost_inr(r), 0.0) for r in runs), 4)
+    return round(sum(max(run_estimate(r.kind) - _run_cost_inr(r), 0.0) for r in (await db.execute(q)).scalars()), 4)
 
 
 async def check(db: AsyncSession, org_id: uuid.UUID, estimate: float) -> None:
-    """Raise OverBudget if an action expected to cost `estimate` would pass the workspace's limit."""
+    """Raise OverBudget if an action expected to cost `estimate` would pass the workspace's limit, or the
+    demo's total budget (everyone's spending together). Admin workspaces have no limit and don't count."""
     org = await db.get(Organization, org_id)
     if org is None or org.spend_limit_inr is None:
         return
@@ -77,6 +86,10 @@ async def check(db: AsyncSession, org_id: uuid.UUID, estimate: float) -> None:
         raise OverBudget(
             f"This would pass your ₹{org.spend_limit_inr:g} limit for the demo (₹{used:.2f} used so far, "
             "and builds in progress count too). Thanks for trying BuildSocial!")
+    total = get_settings().total_limit_inr
+    if await spent(db) + await reserved(db) + estimate > total:
+        raise OverBudget("This demo's budget is used up for now, so new AI work is paused for everyone. "
+                         "Thanks for trying BuildSocial!")
 
 
 async def charge(db: AsyncSession, org_id: uuid.UUID, kind: SpendKind, ref_id: uuid.UUID | None,

@@ -502,3 +502,5 @@ blockquote.example { margin: 0 0 0.5rem; font-style: italic; }
 .admin-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 .admin-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 0 0.6rem 0.5rem; }
 .admin-table td { padding: 0.55rem 0.6rem; border-top: 1px solid var(--line); }
+.admin-table tr.blocked td { color: var(--muted); }
+.budget-card { display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 1rem; }

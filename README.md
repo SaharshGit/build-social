@@ -56,10 +56,11 @@ Then, on the `/docs` page (or with any HTTP client):
 5. `POST /posts/{post_id}/approve`, `/reject`, or `/revise` with `{"feedback": "..."}` (a revision updates the same post; earlier drafts stay in its history)
 
 Everything except `/health` and `/auth/*` needs sign-in: sign in with Google in the app first (the session
-cookie then works for these requests too). Set `GOOGLE_CLIENT_ID` and the allowed emails in `.env` (see
-`.env.example`). Each person works in their own workspace. Admins (`BUILDSOCIAL_ADMIN_EMAILS`) have no spending
-limit; everyone else's AI use stops at ₹10 in total (`BUILDSOCIAL_SPEND_LIMIT_INR`). The first admin to sign in
-takes over the workspace from before sign-in existed. The command line still works in that workspace.
+cookie then works for these requests too). Set `GOOGLE_CLIENT_ID` and `BUILDSOCIAL_ADMIN_EMAILS` in `.env` (see
+`.env.example`). Anyone with a Google account may sign in, unless `BUILDSOCIAL_ALLOWED_EMAILS` lists who may.
+Each person works in their own workspace, and their AI use stops at ₹10 (`BUILDSOCIAL_SPEND_LIMIT_INR`);
+everyone's together stops at ₹500 (`BUILDSOCIAL_TOTAL_LIMIT_INR`). Admins have no limit and can block people on
+the Users page. The first admin to sign in takes over the workspace from before sign-in existed. The command line still works in that workspace.
 
 ## Command line
 

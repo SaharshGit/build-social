@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api, upload, type Asset, type AssetKind, type Style, type Brand, type BrandProfile, type BrandSummary, type Brief, type ChatTurn, type Conversation, type ConversationSummary,
   type Health, type Post, type PostSummary, type Run, type Schedule, type ScheduleIn,
-  type AdminUser, type AuthConfig, type Me, ApiError,
+  type AdminOverview, type AuthConfig, type Me, ApiError,
 } from './client'
 
 /** Who is signed in, and how much of their spending limit they've used. null = no one (show the login page). */
@@ -52,7 +52,17 @@ export function useSignOut() {
 }
 
 export function useAdminUsers() {
-  return useQuery({ queryKey: ['admin', 'users'], queryFn: () => api<AdminUser[]>('/admin/users') })
+  return useQuery({ queryKey: ['admin', 'users'], queryFn: () => api<AdminOverview>('/admin/users') })
+}
+
+/** Block or unblock someone (admin only). */
+export function useBlockUser() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, blocked }: { id: string; blocked: boolean }) =>
+      api<void>(`/admin/users/${id}/${blocked ? 'block' : 'unblock'}`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'users'] }),
+  })
 }
 
 export type HealthState = 'ok' | 'database-down' | 'api-down'

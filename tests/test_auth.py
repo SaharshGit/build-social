@@ -1,5 +1,6 @@
 """Sign in with Google (with a fake token checker), separate workspaces, and the spending limit."""
 
+import dataclasses
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -17,6 +18,7 @@ from buildsocial.db.spend import ESTIMATES_INR
 from buildsocial.db.models import Brand, LoginSession, Organization, Schedule, Spend, User
 from buildsocial.schemas import BrandProfile
 from buildsocial.worker import start_due_schedules
+from buildsocial.config import Settings
 from tests.conftest import TEST_SETTINGS
 from tests.test_api_runs import BRIEF, EXAMPLES, INR, scripted, worker_deps
 
@@ -122,15 +124,16 @@ async def test_workspaces_are_separate_and_the_admin_keeps_the_old_data(browser,
     assert friend_brand["name"] == "Brew House"
     assert (await admin.get(f"/brands/{friend_brand['id']}")).status_code == 404  # not theirs
 
-    users = (await admin.get("/admin/users")).json()
+    users = (await admin.get("/admin/users")).json()["users"]
     assert {u["email"] for u in users} == {"admin@example.com", "friend@example.com"}
     assert (await friend.get("/admin/users")).status_code == 403
 
 
 async def test_taking_someone_off_the_list_signs_them_out(browser):
     c = await signed_in(browser, "friend@example.com")
-    browser.app.dependency_overrides[app_settings] = lambda: TEST_SETTINGS.__class__(
-        google_client_id="test-client", admin_emails=TEST_SETTINGS.admin_emails)  # friend removed
+    browser.app.dependency_overrides[app_settings] = lambda: Settings(  # the list no longer has the friend
+        google_client_id="test-client", allowed_emails=frozenset({"other@example.com"}),
+        admin_emails=TEST_SETTINGS.admin_emails)
     assert (await c.get("/brands")).status_code == 401
 
 
@@ -227,3 +230,52 @@ async def test_new_users_get_only_the_fictional_example(db_maker):
         user = await user_ops.sign_in(db, TEST_SETTINGS, {"sub": "s", "email": "friend@example.com", "name": "F"})
         names = (await db.execute(select(Brand.name).where(Brand.organization_id == user.organization_id))).scalars()
         assert list(names) == ["Brew House"]
+
+
+async def test_with_no_allowlist_anyone_may_sign_in(browser):
+    browser.app.dependency_overrides[app_settings] = lambda: Settings(
+        google_client_id="test-client", admin_emails=frozenset({"admin@example.com"}))
+    c = await signed_in(browser, "anyone@example.com")
+    assert (await c.get("/auth/me")).json()["usage"]["limit_inr"] == 10.0
+
+
+async def test_the_demo_has_a_total_budget(browser, db_maker, monkeypatch):
+    from buildsocial.db import spend as spend_ops
+
+    small = dataclasses.replace(TEST_SETTINGS, total_limit_inr=12.0)
+    monkeypatch.setattr(spend_ops, "get_settings", lambda: small)
+    browser.app.dependency_overrides[app_settings] = lambda: small
+    friend = await signed_in(browser, "friend@example.com")
+    admin = await signed_in(browser, "admin@example.com")
+    async with db_maker() as db:  # someone else has spent ₹8 of the ₹12 total; the admin's spending doesn't count
+        other = Organization(name="Other", spend_limit_inr=10.0)
+        db.add(other)
+        await db.flush()
+        db.add(Spend(organization_id=other.id, kind="build", amount_inr=8.0, cost=8.0, currency="INR"))
+        db.add(Spend(organization_id=(await _org(db, "admin@example.com")).id, kind="build", amount_inr=50.0,
+                     cost=50.0, currency="INR"))
+        await db.commit()
+    brand_id = await _friend_brand(friend)
+    refused = await friend.post(f"/brands/{brand_id}/runs", json=BRIEF)  # 8 + 5 > 12, though the friend spent ₹0
+    assert refused.status_code == 402 and "demo's budget is used up" in refused.json()["detail"]
+    overview = (await admin.get("/admin/users")).json()
+    assert overview["total_used_inr"] == 8.0 and overview["total_limit_inr"] == 12.0
+    admin_brand = (await admin.post("/brands", json=profile("Admin cafe"))).json()["id"]
+    assert (await admin.post(f"/brands/{admin_brand}/runs", json=BRIEF)).status_code == 202  # admins: no limit
+
+
+async def test_an_admin_can_block_and_unblock_someone(browser):
+    friend = await signed_in(browser, "friend@example.com")
+    admin = await signed_in(browser, "admin@example.com")
+    users = {u["email"]: u for u in (await admin.get("/admin/users")).json()["users"]}
+    friend_id, admin_id = users["friend@example.com"]["id"], users["admin@example.com"]["id"]
+
+    assert (await admin.post(f"/admin/users/{friend_id}/block")).status_code == 204
+    assert (await friend.get("/brands")).status_code == 401  # signed out at once
+    again = await browser().post("/auth/google", json={"credential": "friend@example.com"})
+    assert again.status_code == 403 and "blocked" in again.json()["detail"]
+    assert (await admin.post(f"/admin/users/{admin_id}/block")).status_code == 422
+    assert (await friend.post(f"/admin/users/{admin_id}/block")).status_code == 401
+
+    assert (await admin.post(f"/admin/users/{friend_id}/unblock")).status_code == 204
+    assert (await signed_in(browser, "friend@example.com")).is_closed is False

@@ -36,10 +36,10 @@ async def current_user(db: AsyncSession = Depends(get_db), settings: Settings = 
                        token: str | None = Cookie(None, alias=SESSION_COOKIE)) -> User:
     """The signed-in user, from the session cookie. 401 if there's no valid session.
 
-    The allowlist is checked on every request, so taking someone off it signs them out at once.
+    Blocking someone, or taking them off the allowlist, signs them out at once: both are checked on every request.
     """
     user = await user_ops.user_for_token(db, token) if token else None
-    if user is None or not settings.may_sign_in(user.email):
+    if user is None or user.blocked or not settings.may_sign_in(user.email):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please sign in.")
     user.is_admin = settings.is_admin(user.email)  # follows the settings too
     return user

@@ -97,6 +97,7 @@ class User(Timestamps, Base):
     picture: Mapped[str | None] = mapped_column(String(1000))
     organization_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id"), index=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    blocked: Mapped[bool] = mapped_column(Boolean, default=False)  # by an admin: can't sign in or use the app
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     organization: Mapped[Organization] = relationship()

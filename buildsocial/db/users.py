@@ -102,6 +102,14 @@ async def usage(db: AsyncSession, user: User) -> dict:
     return {"used_inr": await spend_ops.spent(db, org.id), "limit_inr": org.spend_limit_inr}
 
 
+async def set_blocked(db: AsyncSession, user: User, blocked: bool) -> None:
+    """Block or unblock someone. Blocking also ends their sessions."""
+    user.blocked = blocked
+    if blocked:
+        await db.execute(delete(LoginSession).where(LoginSession.user_id == user.id))
+    await db.flush()
+
+
 async def all_users(db: AsyncSession) -> list[tuple[User, float]]:
     """Every user with what their workspace has spent, newest sign-in first (for the admin page)."""
     totals = (select(Spend.organization_id, func.sum(Spend.amount_inr).label("total"))

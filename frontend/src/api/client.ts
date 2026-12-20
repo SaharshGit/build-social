@@ -25,6 +25,7 @@ export type ScheduleIn = components['schemas']['ScheduleIn']
 export type Me = components['schemas']['Me']
 export type AuthConfig = components['schemas']['AuthConfig']
 export type AdminUser = components['schemas']['UserRow']
+export type AdminOverview = components['schemas']['AdminOverview']
 
 /** An error the API returned, with its status code and FastAPI's "detail" message. */
 export class ApiError extends Error {

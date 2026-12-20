@@ -57,7 +57,7 @@ export default function Login() {
         <div className="login-logo"><LogoMark /><span className="logo-word">BuildSocial</span></div>
         <h1>Sign in</h1>
         <p className="muted">
-          A demo of BuildSocial, the AI social media assistant. Sign in with the Google account you were invited with.
+          A demo of BuildSocial, the AI social media assistant. Sign in with your Google account to try it.
         </p>
         {config.isLoading && <Loading what="Loading" />}
         {config.error && <ErrorBox error={config.error} />}
