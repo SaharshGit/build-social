@@ -13,6 +13,7 @@ from buildsocial.api.routes.auth import token_verifier
 from buildsocial.chat import ChatDeps
 from buildsocial.db import brands as brand_ops
 from buildsocial.db import runs as run_ops
+from buildsocial.db.spend import ESTIMATES_INR
 from buildsocial.db.models import Brand, LoginSession, Organization, Schedule, Spend, User
 from buildsocial.schemas import BrandProfile
 from buildsocial.worker import start_due_schedules
@@ -126,6 +127,13 @@ async def test_workspaces_are_separate_and_the_admin_keeps_the_old_data(browser,
     assert (await friend.get("/admin/users")).status_code == 403
 
 
+async def test_taking_someone_off_the_list_signs_them_out(browser):
+    c = await signed_in(browser, "friend@example.com")
+    browser.app.dependency_overrides[app_settings] = lambda: TEST_SETTINGS.__class__(
+        google_client_id="test-client", admin_emails=TEST_SETTINGS.admin_emails)  # friend removed
+    assert (await c.get("/brands")).status_code == 401
+
+
 async def test_sign_out_and_expired_sessions(browser, db_maker):
     c = await signed_in(browser, "friend@example.com")
     assert (await c.post("/auth/logout")).status_code == 204
@@ -154,11 +162,11 @@ async def test_queued_builds_count_against_the_limit(browser):
     c = await signed_in(browser, "friend@example.com")
     brand_id = await _friend_brand(c)
     start = lambda brief: c.post(f"/brands/{brand_id}/runs", json=brief)  # noqa: E731
-    assert (await start(IMAGE_BRIEF)).status_code == 202  # ₹4 expected
-    assert (await start(IMAGE_BRIEF)).status_code == 202  # ₹8
-    refused = await start(IMAGE_BRIEF)  # would be ₹12
+    fits = int(TEST_SETTINGS.spend_limit_inr // ESTIMATES_INR["build"])  # nothing has cost anything yet
+    for _ in range(fits):
+        assert (await start(IMAGE_BRIEF)).status_code == 202
+    refused = await start(BRIEF)
     assert refused.status_code == 402 and "₹10" in refused.json()["detail"]
-    assert (await start(BRIEF)).status_code == 202  # a text post (₹2) still fits: ₹10
 
 
 async def test_costs_are_charged_in_rupees_and_then_block(browser, db_maker):
@@ -173,8 +181,7 @@ async def test_costs_are_charged_in_rupees_and_then_block(browser, db_maker):
         spend = (await db.execute(select(Spend))).scalar_one()
         assert str(spend.ref_id) == run_id and spend.amount_inr == pytest.approx(7.65)  # at ₹85 a dollar
     assert (await c.get("/auth/me")).json()["usage"]["used_inr"] == pytest.approx(7.65)
-    assert (await c.post(f"/brands/{brand_id}/runs", json=IMAGE_BRIEF)).status_code == 402  # 7.65 + 4 > 10
-    assert (await c.post(f"/brands/{brand_id}/runs", json=BRIEF)).status_code == 202  # 7.65 + 2 fits
+    assert (await c.post(f"/brands/{brand_id}/runs", json=BRIEF)).status_code == 402  # 7.65 + 5 > 10
     # The admin has no limit.
     admin = await signed_in(browser, "admin@example.com")
     admin_brand = (await admin.post("/brands", json=profile("Admin cafe"))).json()["id"]

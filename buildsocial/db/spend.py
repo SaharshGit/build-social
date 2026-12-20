@@ -17,15 +17,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from buildsocial.config import get_settings
 from buildsocial.db.models import Brand, Organization, Run, RunKind, RunStatus, Spend, SpendKind
 
-# What each action is expected to cost, in rupees, a little above what they cost in practice
-# (an image post's build was about ₹3.1 on 2026-12-19).
+# What each action is expected to cost, in rupees, from the local runs on 2026-12-20. A new post's cost is mostly
+# its web research (Google search through Gemini, $0.03-0.08): ₹3-4 on average, ₹6.7 at most, text or image alike.
+# The check runs before an action starts, so a build that costs more than its estimate can still finish and take a
+# workspace a little past its limit.
 ESTIMATES_INR = {
-    "build_image": 4.0,
-    "build_text": 2.0,
-    "revision": 2.0,
-    "image": 1.5,  # another layout for the same post
+    "build": 5.0,
+    "revision": 1.0,  # no research: ₹0.04 measured
+    "image": 0.5,  # another layout for the same post
     SpendKind.CHAT: 0.3,
-    SpendKind.PHOTO: 0.5,
+    SpendKind.PHOTO: 0.5,  # ₹0.08 measured
     SpendKind.STYLE: 1.0,
 }
 
@@ -39,12 +40,12 @@ def to_inr(cost: float, currency: str | None) -> float:
     return cost * get_settings().usd_inr if (currency or "").upper() == "USD" else cost
 
 
-def run_estimate(kind: str, brief: dict) -> float:
+def run_estimate(kind: str) -> float:
     if kind == RunKind.REVISION:
         return ESTIMATES_INR["revision"]
     if kind == RunKind.IMAGE:
         return ESTIMATES_INR["image"]
-    return ESTIMATES_INR["build_image" if brief.get("format") == "single_image" else "build_text"]
+    return ESTIMATES_INR["build"]
 
 
 def _run_cost_inr(run: Run) -> float:
@@ -63,7 +64,7 @@ async def reserved(db: AsyncSession, org_id: uuid.UUID) -> float:
         .where(Brand.organization_id == org_id, Run.status.in_([RunStatus.QUEUED, RunStatus.RUNNING]))
     )).scalars()
     # A running build's finished steps are already in `spend`; only the rest of its estimate is still to come.
-    return round(sum(max(run_estimate(r.kind, r.brief) - _run_cost_inr(r), 0.0) for r in runs), 4)
+    return round(sum(max(run_estimate(r.kind) - _run_cost_inr(r), 0.0) for r in runs), 4)
 
 
 async def check(db: AsyncSession, org_id: uuid.UUID, estimate: float) -> None:

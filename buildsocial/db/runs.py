@@ -28,7 +28,7 @@ async def create_run(
     conversation_id: uuid.UUID | None = None,
 ) -> Run:
     # Every way of starting a build comes through here (API, chat, schedules), so the limit is checked once.
-    await spend_ops.check(db, brand.organization_id, spend_ops.run_estimate(kind, brief.model_dump(mode="json")))
+    await spend_ops.check(db, brand.organization_id, spend_ops.run_estimate(kind))
     run = Run(brand_id=brand.id, kind=kind, brief=brief.model_dump(mode="json"), feedback=feedback,
               revises_post_id=revises_post_id, status=RunStatus.QUEUED, trigger=trigger,
               conversation_id=conversation_id)
