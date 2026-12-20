@@ -5,14 +5,21 @@ models), so they need no Docker and never touch the real Postgres data.
 """
 
 import pytest
+from fastapi import Depends
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from buildsocial.api.app import create_app
-from buildsocial.api.deps import get_chat_deps, get_db
+from buildsocial.api.deps import app_settings, current_user, get_chat_deps, get_db
 from buildsocial.chat import ChatDeps
-from buildsocial.db.models import Base
+from buildsocial.config import Settings
+from buildsocial.db import brands as brand_ops
+from buildsocial.db.models import Base, User
+
+TEST_SETTINGS = Settings(google_client_id="test-client", allowed_emails=frozenset({"friend@example.com"}),
+                         admin_emails=frozenset({"admin@example.com"}))
 
 
 @pytest.fixture
@@ -40,9 +47,22 @@ async def client(db_maker):
                 await s.rollback()
                 raise
 
+    async def test_user(db=Depends(get_db)) -> User:
+        """Signed in as an admin (no spending limit) in the default workspace. tests/test_auth.py tests real sign-in."""
+        user = (await db.execute(select(User).where(User.email == "admin@example.com"))).scalar_one_or_none()
+        if user is None:
+            org = await brand_ops.default_org(db)
+            user = User(google_sub="admin-sub", email="admin@example.com", name="Admin", organization_id=org.id,
+                        is_admin=True)
+            db.add(user)
+            await db.flush()
+        return user
+
     app = create_app()
     app.dependency_overrides[get_db] = test_db
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+    app.dependency_overrides[app_settings] = lambda: TEST_SETTINGS
+    app.dependency_overrides[current_user] = test_user
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as c:
         yield c
 
 

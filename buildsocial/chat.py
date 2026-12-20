@@ -24,9 +24,10 @@ from buildsocial.db import brands as brand_ops
 from buildsocial.db import conversations as conv_ops
 from buildsocial.db import posts as post_ops
 from buildsocial.db import runs as run_ops
+from buildsocial.db import spend as spend_ops
 from buildsocial.db.models import (
     Asset, Brand, Conversation, Message, MessageRole, Organization, Post, PostStatus, Run, RunKind,
-    RunStatus, RunTrigger,
+    RunStatus, RunTrigger, SpendKind,
 )
 from buildsocial.harness.agent import AgentError
 from buildsocial.harness.llm.base import LLMClient, LLMError
@@ -87,6 +88,12 @@ async def handle_message(
                           description=a.description, product=a.product) for a in photos],
     )
 
+    try:
+        await spend_ops.check(db, org.id, spend_ops.ESTIMATES_INR[SpendKind.CHAT])
+    except spend_ops.OverBudget as e:  # answered without calling the model
+        assistant_msg = await conv_ops.add_message(db, conv, MessageRole.ASSISTANT, str(e), [])
+        return user_msg, assistant_msg
+
     tracer = deps.tracer_for(conv.id)
     try:
         pricing = deps.pricing_for(ChatAgent.name)
@@ -99,6 +106,8 @@ async def handle_message(
                 if decision.post_number:  # "the second one": a post from the last list
                     post = listed[decision.post_number - 1]
                 reply, attachments = await _act(db, org, conv, brands, post, decision, photos)
+    except spend_ops.OverBudget as e:  # e.g. it was about to start a build
+        reply, attachments = str(e), []
     except (AgentError, LLMError) as e:
         reply, attachments = (
             "Sorry, I couldn't process that just now. Could you try again, or rephrase it?",
@@ -106,6 +115,8 @@ async def handle_message(
         )
     finally:
         tracer.close()
+    for currency, cost in tracer.costs.items():
+        await spend_ops.charge(db, org.id, SpendKind.CHAT, conv.id, cost, currency)
 
     assistant_msg = await conv_ops.add_message(db, conv, MessageRole.ASSISTANT, reply, attachments)
     return user_msg, assistant_msg

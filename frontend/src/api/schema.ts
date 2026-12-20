@@ -21,6 +21,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Auth Config
+         * @description What the login page needs to show Google's button.
+         */
+        get: operations["auth_config_auth_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign In With Google */
+        post: operations["sign_in_with_google_auth_google_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign Out */
+        post: operations["sign_out_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Me
+         * @description Who is signed in and how much of their limit they've used. 401 if no one is.
+         */
+        get: operations["me_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/brands": {
         parameters: {
             query?: never;
@@ -535,10 +609,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Users */
+        get: operations["list_users_admin_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{user_id}/block": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Block User
+         * @description They're signed out at once and can't sign in again until unblocked. Their data stays.
+         */
+        post: operations["block_user_admin_users__user_id__block_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{user_id}/unblock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unblock User */
+        post: operations["unblock_user_admin_users__user_id__unblock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminOverview */
+        AdminOverview: {
+            /** Users */
+            users: components["schemas"]["UserRow"][];
+            /** Total Used Inr */
+            total_used_inr: number;
+            /** Total Limit Inr */
+            total_limit_inr: number;
+        };
         /**
          * AssetKind
          * @enum {string}
@@ -600,6 +737,11 @@ export interface components {
             description?: string | null;
             /** In Library */
             in_library?: boolean | null;
+        };
+        /** AuthConfig */
+        AuthConfig: {
+            /** Google Client Id */
+            google_client_id: string;
         };
         /** Body_upload_asset_brands__brand_id__assets_post */
         Body_upload_asset_brands__brand_id__assets_post: {
@@ -977,6 +1119,11 @@ export interface components {
              */
             reason?: string | null;
         };
+        /** GoogleSignIn */
+        GoogleSignIn: {
+            /** Credential */
+            credential: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1024,6 +1171,18 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** Me */
+        Me: {
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /** Picture */
+            picture: string | null;
+            /** Is Admin */
+            is_admin: boolean;
+            usage: components["schemas"]["Usage"];
         };
         /** MessageIn */
         MessageIn: {
@@ -1544,6 +1703,40 @@ export interface components {
              */
             stale: boolean;
         };
+        /** Usage */
+        Usage: {
+            /** Used Inr */
+            used_inr: number;
+            /** Limit Inr */
+            limit_inr: number | null;
+        };
+        /** UserRow */
+        UserRow: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /** Is Admin */
+            is_admin: boolean;
+            /** Blocked */
+            blocked: boolean;
+            /** Used Inr */
+            used_inr: number;
+            /** Limit Inr */
+            limit_inr: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Last Login At */
+            last_login_at: string | null;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1586,7 +1779,7 @@ export interface operations {
             };
         };
     };
-    list_brands_brands_get: {
+    auth_config_auth_config_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -1601,7 +1794,131 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["AuthConfig"];
+                };
+            };
+        };
+    };
+    sign_in_with_google_auth_google_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleSignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_out_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    me_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_brands_brands_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["BrandSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1611,7 +1928,9 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -1646,7 +1965,9 @@ export interface operations {
             path: {
                 brand_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -1677,7 +1998,9 @@ export interface operations {
             path: {
                 brand_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -1714,7 +2037,9 @@ export interface operations {
             path: {
                 brand_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -1745,7 +2070,9 @@ export interface operations {
             path: {
                 brand_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -1780,7 +2107,9 @@ export interface operations {
             path: {
                 asset_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -1811,7 +2140,9 @@ export interface operations {
             path: {
                 asset_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -1840,7 +2171,9 @@ export interface operations {
             path: {
                 asset_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -1875,7 +2208,9 @@ export interface operations {
             path: {
                 asset_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -1908,7 +2243,9 @@ export interface operations {
             path: {
                 asset_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -1939,7 +2276,9 @@ export interface operations {
             path: {
                 brand_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -1970,7 +2309,9 @@ export interface operations {
             path: {
                 brand_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -2007,7 +2348,9 @@ export interface operations {
             path: {
                 brand_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2038,7 +2381,9 @@ export interface operations {
             path: {
                 brand_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -2073,7 +2418,9 @@ export interface operations {
             path: {
                 run_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2107,7 +2454,9 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2140,7 +2489,9 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2171,7 +2522,9 @@ export interface operations {
             path: {
                 post_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2202,7 +2555,9 @@ export interface operations {
             path: {
                 post_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: {
             content: {
@@ -2237,7 +2592,9 @@ export interface operations {
             path: {
                 post_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: {
             content: {
@@ -2272,7 +2629,9 @@ export interface operations {
             path: {
                 post_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -2307,7 +2666,9 @@ export interface operations {
             path: {
                 post_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: {
             content: {
@@ -2342,7 +2703,9 @@ export interface operations {
             path: {
                 post_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2376,7 +2739,9 @@ export interface operations {
             path: {
                 post_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2408,7 +2773,9 @@ export interface operations {
             path: {
                 post_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2439,7 +2806,9 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2468,7 +2837,9 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -2503,7 +2874,9 @@ export interface operations {
             path: {
                 conversation_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2534,7 +2907,9 @@ export interface operations {
             path: {
                 conversation_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2563,7 +2938,9 @@ export interface operations {
             path: {
                 conversation_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -2598,7 +2975,9 @@ export interface operations {
             path: {
                 conversation_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -2633,7 +3012,9 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2662,7 +3043,9 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -2697,7 +3080,9 @@ export interface operations {
             path: {
                 schedule_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2728,7 +3113,9 @@ export interface operations {
             path: {
                 schedule_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody: {
             content: {
@@ -2763,7 +3150,9 @@ export interface operations {
             path: {
                 schedule_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2792,7 +3181,9 @@ export interface operations {
             path: {
                 schedule_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2823,7 +3214,9 @@ export interface operations {
             path: {
                 schedule_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2854,7 +3247,9 @@ export interface operations {
             path: {
                 schedule_id: string;
             };
-            cookie?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
         };
         requestBody?: never;
         responses: {
@@ -2866,6 +3261,99 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RunOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_users_admin_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    block_user_admin_users__user_id__block_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unblock_user_admin_users__user_id__unblock_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: {
+                buildsocial_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

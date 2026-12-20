@@ -1,9 +1,13 @@
 import { useState } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router'
-import { useConversations, useHealth } from './api/hooks'
+import type { Me } from './api/client'
+import { useConversations, useHealth, useMe, useSignOut } from './api/hooks'
+import { ErrorBox, Loading } from './components/common'
 import {
-  ClockIcon, CollapseIcon, InboxIcon, LogoMark, PlusIcon, SlidersIcon, TagIcon,
+  ClockIcon, CollapseIcon, InboxIcon, LogoMark, PlusIcon, SlidersIcon, TagIcon, UsersIcon,
 } from './components/Icons'
+import { rupees } from './lib/format'
+import Admin from './pages/Admin'
 import BrandDetail from './pages/BrandDetail'
 import BrandForm from './pages/BrandForm'
 import Brands from './pages/Brands'
@@ -13,6 +17,7 @@ import NotFound from './pages/NotFound'
 import PipelineDetail from './pages/PipelineDetail'
 import Pipelines from './pages/Pipelines'
 import PostDetail from './pages/PostDetail'
+import Login from './pages/Login'
 import ReviewQueue from './pages/ReviewQueue'
 import Scheduled from './pages/Scheduled'
 import ScheduleDetail from './pages/ScheduleDetail'
@@ -20,7 +25,16 @@ import ScheduleForm from './pages/ScheduleForm'
 
 const COLLAPSE_KEY = 'buildsocial.sidebar.collapsed'
 
+/** Signed in: the app. Not signed in: the login page. */
 export default function App() {
+  const me = useMe()
+  if (me.isLoading) return <div className="login-page"><Loading what="Loading" /></div>
+  if (me.error) return <div className="login-page"><ErrorBox error={me.error} /></div>
+  if (!me.data) return <Login />
+  return <Shell me={me.data} />
+}
+
+function Shell({ me }: { me: Me }) {
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false }
   })
@@ -46,7 +60,9 @@ export default function App() {
         <NavItem to="/scheduled" icon={<ClockIcon />} label="Scheduled" />
         <NavItem to="/reviews" icon={<InboxIcon />} label="Reviews" />
         <NavItem to="/brands" icon={<TagIcon />} label="Brands" />
+        {me.is_admin && <NavItem to="/admin" icon={<UsersIcon />} label="Users" />}
         <Recents />
+        <UserBox me={me} />
         <ApiStatus />
       </aside>
       <main className="content">
@@ -68,6 +84,7 @@ export default function App() {
           <Route path="/brands/new" element={<BrandForm />} />
           <Route path="/brands/:brandId" element={<BrandDetail />} />
           <Route path="/brands/:brandId/edit" element={<BrandForm />} />
+          {me.is_admin && <Route path="/admin" element={<Admin />} />}
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
@@ -106,6 +123,34 @@ function Recents() {
       {list.map((c) => (
         <NavLink key={c.id} to={`/chat/${c.id}`} title={c.title}>{c.title}</NavLink>
       ))}
+    </div>
+  )
+}
+
+/** Who is signed in, how much of their AI budget is used, and signing out. */
+function UserBox({ me }: { me: Me }) {
+  const signOut = useSignOut()
+  const { used_inr: used, limit_inr: limit } = me.usage
+  const share = limit ? Math.min(used / limit, 1) : 0
+  return (
+    <div className="user-box">
+      <div className="user-line" title={me.email}>
+        {me.picture
+          ? <img className="avatar" src={me.picture} alt="" referrerPolicy="no-referrer" />
+          : <span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span>}
+        <span className="user-name">{me.name}</span>
+        <button className="link-btn small" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
+          Sign out
+        </button>
+      </div>
+      <div className="usage" title="What your AI use has cost so far in this demo">
+        {limit != null ? (
+          <>
+            <div className="usage-bar"><span style={{ width: `${share * 100}%` }} className={share > 0.8 ? 'high' : ''} /></div>
+            <span>{rupees(used)} of {rupees(limit)} used</span>
+          </>
+        ) : <span>{rupees(used)} used · no limit</span>}
+      </div>
     </div>
   )
 }

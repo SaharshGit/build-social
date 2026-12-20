@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from buildsocial.db import runs as run_ops
 from buildsocial.db import schedules as schedule_ops
+from buildsocial.db import spend as spend_ops
 from buildsocial.db.models import Brand, Post, Run, RunKind
 from buildsocial.db.posts import apply_revision, create_post_from_result, result_from_post
 from buildsocial.db.session import session as db_session
@@ -141,8 +142,10 @@ async def start_due_schedules(deps: WorkerDeps) -> list[uuid.UUID]:
             if schedule_id is None:
                 raise
             failed.add(schedule_id)  # guard: never loop on the same schedule within one pass
+            # Out of budget: say so plainly. Anything else: the error's type helps whoever debugs it.
+            reason = str(e) if isinstance(e, spend_ops.OverBudget) else f"{type(e).__name__}: {e}"
             async with deps.session() as db:
-                await schedule_ops.pause_with_error(db, schedule_id, f"{type(e).__name__}: {e}")
+                await schedule_ops.pause_with_error(db, schedule_id, reason)
             deps.log(f"schedule {schedule_id}: PAUSED, couldn't start a build: {type(e).__name__}: {e}")
 
 

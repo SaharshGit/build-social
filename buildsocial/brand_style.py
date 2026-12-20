@@ -18,7 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from buildsocial.agents.brand_style import MAX_REFERENCES, MIN_REFERENCES, BrandStyle, BrandStyleAgent, BrandStyleInput
 from buildsocial.db import assets as asset_ops
-from buildsocial.db.models import Asset, AssetKind, Brand, Organization
+from buildsocial.db import spend as spend_ops
+from buildsocial.db.models import Asset, AssetKind, Brand, Organization, SpendKind
 from buildsocial.harness.llm.types import ImageInput
 from buildsocial.harness.storage import Storage
 from buildsocial.images import for_model
@@ -85,6 +86,7 @@ async def read_style(db: AsyncSession, store: Storage, org: Organization, brand:
     if len(used) < MIN_REFERENCES:
         raise NotEnoughReferences(f"need at least {MIN_REFERENCES} reference images, {len(used)} could be read")
 
+    await spend_ops.check(db, brand.organization_id, spend_ops.ESTIMATES_INR[SpendKind.STYLE])
     tracer = deps.tracer_for(f"style_{str(brand.id)[:8]}")
     run = StepRunner(tracer, deps.client_for, deps.pricing_for)
     try:
@@ -93,6 +95,7 @@ async def read_style(db: AsyncSession, store: Storage, org: Organization, brand:
         tracer.close()
 
     step = run.steps[0]
+    await spend_ops.charge(db, brand.organization_id, SpendKind.STYLE, brand.id, step.cost, step.pricing.currency)
     brand.style = {
         "reading": reading.model_dump(mode="json"),
         "asset_ids": [str(a.id) for a in used],
