@@ -310,6 +310,7 @@ class LastRun(BaseModel):
     id: uuid.UUID
     status: str
     post_id: uuid.UUID | None
+    post_status: str | None  # the post it built: pending / approved / rejected / posted
     created_at: datetime
 
 

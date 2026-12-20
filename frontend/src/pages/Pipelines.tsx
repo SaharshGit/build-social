@@ -2,7 +2,7 @@
 // done (filled), running (pulsing), waiting (empty), cached (ring), failed (red).
 import { Link, useSearchParams } from 'react-router'
 import type { Run } from '../api/client'
-import { isActive, useBrandNames, useConversations, useRuns } from '../api/hooks'
+import { isActive, useBrandNames, useConversations, useRuns, useSchedules } from '../api/hooks'
 import { ErrorBox, Loading } from '../components/common'
 import { formatCost } from '../components/RunProgress'
 import StepChain from '../components/StepChain'
@@ -24,6 +24,8 @@ export default function Pipelines() {
   const brandNames = useBrandNames()
   const chats = useConversations()
   const chatTitles = Object.fromEntries((chats.data ?? []).map((c) => [c.id, c.title]))
+  const schedules = useSchedules()
+  const scheduleNames = Object.fromEntries((schedules.data ?? []).map((s) => [s.id, s.name]))
   const all = runs.data ?? []
   const shown = filter ? all.filter((r) => r.status === filter) : all
   const count = (status: string) => all.filter((r) => r.status === status).length
@@ -31,7 +33,7 @@ export default function Pipelines() {
   return (
     <section className="page">
       <h1>Pipelines</h1>
-      <p className="subtitle">Every post build, from the chat, the form and (soon) schedules. Updates live.</p>
+      <p className="subtitle">Every post build, from the chat, the form and schedules. Updates live.</p>
 
       <div className="chips">
         {FILTERS.map((f) => (
@@ -48,13 +50,13 @@ export default function Pipelines() {
         <p className="muted">No {filter || ''} builds yet. Ask for a post in the chat and it shows up here.</p>
       )}
       <div className="card-list">
-        {shown.map((r) => <PipelineRow key={r.id} run={r} brand={brandNames[r.brand_id]} source={triggerText(r, chatTitles)} />)}
+        {shown.map((r) => <PipelineRow key={r.id} run={r} brand={brandNames[r.brand_id]} source={triggerText(r, chatTitles, scheduleNames)} />)}
       </div>
     </section>
   )
 }
 
-function PipelineRow({ run, brand, source }: { run: Run; brand?: string; source: string }) {
+export function PipelineRow({ run, brand, source }: { run: Run; brand?: string; source: string }) {
   const topic = String(run.brief.topic ?? '')
   const platform = PLATFORM_LABELS[String(run.brief.platform)] ?? String(run.brief.platform ?? '')
   return (
