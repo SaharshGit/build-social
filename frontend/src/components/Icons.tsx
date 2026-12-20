@@ -28,6 +28,23 @@ export const UsersIcon = ({ size = 22 }: P) => (
   <svg {...base(size)}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5" /><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.8c1.7.8 2.7 2.6 3 5.2" /></svg>
 )
 
+// Used by the phone layout (same paths as the icons uploaded to the Canva mobile screens).
+export const MenuIcon = ({ size = 24 }: P) => <svg {...base(size)} strokeWidth={1.8}><path d="M4 8h16M4 16h10" /></svg>
+export const ComposeIcon = ({ size = 24 }: P) => (
+  <svg {...base(size)}><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" /><path d="M18.5 3.5l2 2L13 13l-3 1 1-3z" /></svg>
+)
+export const BackIcon = ({ size = 26 }: P) => <svg {...base(size)} strokeWidth={1.8}><path d="M15 5l-7 7 7 7" /></svg>
+export const SearchIcon = ({ size = 18 }: P) => (
+  <svg {...base(size)}><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></svg>
+)
+export const MoreIcon = ({ size = 22 }: P) => (
+  <svg {...base(size)} fill="currentColor"><circle cx="5" cy="12" r="1.2" /><circle cx="12" cy="12" r="1.2" /><circle cx="19" cy="12" r="1.2" /></svg>
+)
+export const DownloadIcon = ({ size = 20 }: P) => <svg {...base(size)}><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" /></svg>
+export const CopyIcon = ({ size = 20 }: P) => (
+  <svg {...base(size)}><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
+)
+
 /** The split-circle mark from the design: black half on the left, grey half on the right. */
 export function LogoMark({ size = 26 }: P) {
   return (

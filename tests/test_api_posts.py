@@ -31,6 +31,17 @@ async def test_review_queue_lists_pending_posts(client, pending_post):
     assert (await client.get("/posts?status=approved")).json() == []
 
 
+async def test_the_list_links_each_posts_image_for_a_thumbnail(client, db_maker, pending_post):
+    from buildsocial.db.models import Post
+
+    assert (await client.get("/posts")).json()[0]["image_url"] is None  # a text post
+    async with db_maker() as db:
+        post = await db.get(Post, uuid.UUID(pending_post))
+        post.image = {"key": "k", "version": 3}
+        await db.commit()
+    assert (await client.get("/posts")).json()[0]["image_url"] == f"/posts/{pending_post}/image?v=3"
+
+
 async def test_get_post_has_everything_a_reviewer_needs(client, pending_post):
     p = (await client.get(f"/posts/{pending_post}")).json()
     assert p["status"] == "pending" and p["platform"] == "instagram"
