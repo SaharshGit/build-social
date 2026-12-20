@@ -5,7 +5,10 @@ import { useState } from 'react'
 import { apiUrl, type Post } from '../api/client'
 import { useMarkPosted } from '../api/hooks'
 import { PLATFORM_LABELS, timeAgo } from '../lib/format'
+import { PHONE, useMediaQuery } from '../lib/useMediaQuery'
+import { BottomSheet, SheetItem } from './BottomSheet'
 import { ErrorBox } from './common'
+import { CopyIcon, DownloadIcon, MoreIcon } from './Icons'
 
 /** Copy text; falls back to a hidden text area where the clipboard API isn't available (plain http). */
 async function copyText(text: string): Promise<boolean> {
@@ -30,6 +33,8 @@ export default function ReadyToPost({ post }: { post: Post }) {
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null)
   const [link, setLink] = useState(post.posted_url ?? '')
   const [editing, setEditing] = useState(false)
+  const phone = useMediaQuery(PHONE)
+  const [sheet, setSheet] = useState(false)
 
   if (post.status !== 'approved' && post.status !== 'posted') return null
   const platform = PLATFORM_LABELS[post.platform] ?? post.platform
@@ -45,6 +50,13 @@ export default function ReadyToPost({ post }: { post: Post }) {
     setTimeout(() => setCopied(null), 2500)
   }
   const save = () => mark.mutate(link.trim() || null, { onSuccess: () => setEditing(false) })
+  const fileUrl = (format: 'jpeg' | 'png') => apiUrl(`${img!.url}&format=${format}&download=1`)
+  const download = (format: 'jpeg' | 'png') => {
+    const a = document.createElement('a')
+    a.href = fileUrl(format)
+    a.download = ''
+    a.click()
+  }
 
   return (
     <section className="card ready-to-post">
@@ -59,7 +71,7 @@ export default function ReadyToPost({ post }: { post: Post }) {
       )}
 
       {img && (
-        <div className="ready-row">
+        <div className="ready-row download-row">
           {formats.map(([format, label], i) => (
             <a key={format} className={`btn ${i === 0 ? 'btn-primary' : ''} btn-small`}
                href={apiUrl(`${img.url}&format=${format}&download=1`)} download>{label}</a>
@@ -68,7 +80,7 @@ export default function ReadyToPost({ post }: { post: Post }) {
         </div>
       )}
 
-      <div className="ready-row">
+      <div className="ready-row copy-row">
         <button className="btn btn-small" onClick={copy}>
           {copied === 'yes' ? '✓ Copied' : copied === 'failed' ? 'Copy failed: select the text below' : 'Copy caption'}
         </button>
@@ -103,6 +115,40 @@ export default function ReadyToPost({ post }: { post: Post }) {
         </form>
       )}
       {(mark.error || undo.error) && <ErrorBox error={mark.error ?? undo.error} />}
+
+      {/* Phones: the two things you do most, in a bar at the bottom within thumb reach; the rest behind ⋯ */}
+      {phone && (
+        <div className="ready-bar">
+          {img && (
+            <a className="btn btn-primary" href={fileUrl(formats[0][0])} download>
+              <DownloadIcon /> Download
+            </a>
+          )}
+          <button className="btn" onClick={copy}>
+            <CopyIcon /> {copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Copy failed' : 'Copy caption'}
+          </button>
+          <button className="bar-btn" onClick={() => setSheet(true)} aria-label="More"><MoreIcon /></button>
+        </div>
+      )}
+      <BottomSheet open={sheet} onClose={() => setSheet(false)} title={`${platform} post`}
+                   subtitle={post.status === 'posted' ? `Posted ${timeAgo(post.posted_at ?? null)}` : 'Ready to post'}>
+        {post.status === 'approved' && (
+          <SheetItem onClick={() => { save(); setSheet(false) }} disabled={mark.isPending}
+                     note={`Do this once it's live on ${platform}. You can add the link in the box above.`}>
+            Mark as posted
+          </SheetItem>
+        )}
+        {post.status === 'posted' && (
+          <SheetItem onClick={() => { undo.mutate(); setSheet(false) }} disabled={undo.isPending}>
+            Not posted after all
+          </SheetItem>
+        )}
+        {img && (
+          <SheetItem onClick={() => { download(formats[1][0]); setSheet(false) }}>
+            Download as {formats[1][1]}
+          </SheetItem>
+        )}
+      </BottomSheet>
     </section>
   )
 }

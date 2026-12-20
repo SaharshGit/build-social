@@ -90,13 +90,15 @@ class PostSummary(BaseModel):
     created_at: datetime
     decided_at: datetime | None
     posted_at: datetime | None = None
+    image_url: str | None = None  # the designed image, for a thumbnail (None: a text post, or no image yet)
 
     @classmethod
     def from_row(cls, p: Post) -> "PostSummary":
+        image = PostImageOut.from_row(p)
         return cls(id=p.id, brand_id=p.brand_id, status=p.status, platform=p.platform, topic=p.topic,
                    hook=p.draft.get("hook", ""), open_issues=len(p.review.get("issues", [])),
                    revisions=len(p.history), created_at=p.created_at, decided_at=p.decided_at,
-                   posted_at=p.posted_at)
+                   posted_at=p.posted_at, image_url=(image.url or None) if image else None)
 
 
 class PostImageOut(BaseModel):

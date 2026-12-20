@@ -56,12 +56,16 @@ export default function Pipelines() {
   )
 }
 
+// Phones show the status as a word next to the dot (styles.css hides it on wider screens).
+const STATUS_WORDS: Record<string, string> = { queued: 'Queued', running: 'Running', done: 'Done', failed: 'Failed' }
+
 export function PipelineRow({ run, brand, source }: { run: Run; brand?: string; source: string }) {
   const topic = String(run.brief.topic ?? '')
   const platform = PLATFORM_LABELS[String(run.brief.platform)] ?? String(run.brief.platform ?? '')
   return (
     <Link to={`/pipelines/${run.id}`} className="card pipeline-row">
       <span className={`status-dot st-${run.status}`} title={run.status} />
+      <span className={`status-word st-${run.status}`}>{STATUS_WORDS[run.status] ?? run.status}</span>
       <div className="info">
         <div className="pipeline-title">{[brand ?? 'Brand', topic, platform].filter(Boolean).join(' · ')}</div>
         <div className={`pipeline-meta${run.status === 'failed' ? ' bad' : ''}`}>{metaLine(run, source)}</div>

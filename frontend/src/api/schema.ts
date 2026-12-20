@@ -1439,6 +1439,8 @@ export interface components {
             decided_at: string | null;
             /** Posted At */
             posted_at?: string | null;
+            /** Image Url */
+            image_url?: string | null;
         };
         /** PostedIn */
         PostedIn: {

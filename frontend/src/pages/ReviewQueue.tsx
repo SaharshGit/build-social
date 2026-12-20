@@ -1,5 +1,5 @@
 import { Link, useSearchParams } from 'react-router'
-import type { PostSummary } from '../api/client'
+import { apiUrl, type PostSummary } from '../api/client'
 import { useBrandNames, useBrands, usePosts } from '../api/hooks'
 import { ErrorBox, Loading, StatusBadge } from '../components/common'
 import { PLATFORM_LABELS, timeAgo } from '../lib/format'
@@ -63,23 +63,29 @@ export default function ReviewQueue() {
 function PostCard({ post, brand }: { post: PostSummary; brand?: string }) {
   return (
     <Link to={`/posts/${post.id}`} className="card post-card">
-      <div className="card-meta">
-        <strong>{brand ?? 'Brand'}</strong>
-        <span>·</span>
-        <span>{PLATFORM_LABELS[post.platform] ?? post.platform}</span>
-        <span>·</span>
-        <span className="muted">{timeAgo(post.created_at)}</span>
-        <span className="spacer" />
-        {post.open_issues > 0 && (
-          <span className="badge badge-bad" title="Reviewer issues still open">
-            {post.open_issues} open issue{post.open_issues === 1 ? '' : 's'}
-          </span>
-        )}
-        {post.revisions > 0 && <span className="badge badge-muted">revised ×{post.revisions}</span>}
-        <StatusBadge status={post.status} />
+      {/* phones only (hidden on wider screens): the image, or "Aa" for a text post */}
+      <div className="post-thumb" aria-hidden="true">
+        {post.image_url ? <img src={apiUrl(post.image_url)} alt="" loading="lazy" /> : <span>Aa</span>}
       </div>
-      <div className="card-hook">{post.hook}</div>
-      <div className="muted small">{post.topic}</div>
+      <div className="post-body">
+        <div className="card-meta">
+          <strong>{brand ?? 'Brand'}</strong>
+          <span>·</span>
+          <span>{PLATFORM_LABELS[post.platform] ?? post.platform}</span>
+          <span>·</span>
+          <span className="muted">{timeAgo(post.created_at)}</span>
+          <span className="spacer" />
+          {post.open_issues > 0 && (
+            <span className="badge badge-bad" title="Reviewer issues still open">
+              {post.open_issues} open issue{post.open_issues === 1 ? '' : 's'}
+            </span>
+          )}
+          {post.revisions > 0 && <span className="badge badge-muted">revised ×{post.revisions}</span>}
+          <StatusBadge status={post.status} />
+        </div>
+        <div className="card-hook">{post.hook}</div>
+        <div className="muted small post-topic">{post.topic}</div>
+      </div>
     </Link>
   )
 }

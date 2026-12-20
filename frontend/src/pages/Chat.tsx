@@ -13,8 +13,10 @@ import { PhotoChip, PhotoNote } from '../components/ChatPhotos'
 import { ErrorBox, Loading } from '../components/common'
 import { PencilIcon, PlusIcon, SendIcon, TrashIcon } from '../components/Icons'
 import { PLATFORM_LABELS } from '../lib/format'
+import { PHONE, useMediaQuery } from '../lib/useMediaQuery'
 
 export default function Chat() {
+  const phone = useMediaQuery(PHONE)
   const { conversationId } = useParams()
   const navigate = useNavigate()
   const conversation = useConversation(conversationId)
@@ -131,7 +133,7 @@ export default function Chat() {
         onPlatform={setPlatform}
         photos={photos}
         onPhotos={setPhotos}
-        placeholder={isNew ? 'Ask BuildSocial to create, review or schedule a post…' : 'Reply to BuildSocial…'}
+        placeholder={isNew ? (phone ? 'Ask BuildSocial…' : 'Ask BuildSocial to create, review or schedule a post…') : 'Reply to BuildSocial…'}
       />
     </section>
   )
@@ -153,6 +155,7 @@ type ComposerProps = {
 
 /** The pill message box from the design. "+" opens brand / platform choices. */
 function Composer(p: ComposerProps) {
+  const phone = useMediaQuery(PHONE) // on a phone, focusing on load would pop the keyboard over the page
   const brands = useBrands()
   const [menuOpen, setMenuOpen] = useState(false)
   const brandName = (brands.data ?? []).find((b) => b.id === p.brandId)?.name
@@ -238,12 +241,13 @@ function Composer(p: ComposerProps) {
               p.onSubmit()
             }
           }}
-          autoFocus
+          autoFocus={!phone}
         />
         <button className="send-btn" disabled={p.sending || !p.draft.trim()} title="Send (Enter)">
           <SendIcon />
         </button>
       </form>
+      <p className="composer-note">BuildSocial can make mistakes. Check each post before you publish it.</p>
     </div>
   )
 }
@@ -279,7 +283,10 @@ function EmptyState({ onPick }: { onPick: (text: string) => void }) {
           <div key={g.title} className="suggestion-group">
             <div className="suggestion-title">{g.title}</div>
             {g.items.map((q) => (
-              <button key={q} className="suggestion" onClick={() => onPick(q)}>{q}</button>
+              <button key={q} className="suggestion" onClick={() => onPick(q)}>
+                <span className="suggestion-kind">{g.title}</span>
+                {q}
+              </button>
             ))}
           </div>
         ))}

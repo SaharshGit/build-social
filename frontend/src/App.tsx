@@ -1,12 +1,16 @@
-import { useState } from 'react'
-import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router'
 import type { Me } from './api/client'
-import { useConversations, useHealth, useMe, useSignOut } from './api/hooks'
+import type { ConversationSummary } from './api/client'
+import { useConversations, useHealth, useMe, usePosts, useSignOut } from './api/hooks'
+import { BottomSheet, SheetItem } from './components/BottomSheet'
 import { ErrorBox, Loading } from './components/common'
 import {
-  ClockIcon, CollapseIcon, InboxIcon, LogoMark, PlusIcon, SlidersIcon, TagIcon, UsersIcon,
+  BackIcon, ClockIcon, CollapseIcon, ComposeIcon, InboxIcon, LogoMark, MenuIcon, MoreIcon, PlusIcon, SearchIcon,
+  SlidersIcon, TagIcon, UsersIcon,
 } from './components/Icons'
 import { rupees } from './lib/format'
+import { PHONE, useMediaQuery } from './lib/useMediaQuery'
 import Admin from './pages/Admin'
 import BrandDetail from './pages/BrandDetail'
 import BrandForm from './pages/BrandForm'
@@ -35,6 +39,7 @@ export default function App() {
 }
 
 function Shell({ me }: { me: Me }) {
+  const phone = useMediaQuery(PHONE)
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false }
   })
@@ -44,28 +49,52 @@ function Shell({ me }: { me: Me }) {
       return !c
     })
   }
+  // Phones: the sidebar is a drawer behind the ☰ button. It closes on every page change, on Esc, and on a tap outside.
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const { pathname } = useLocation()
+  useEffect(() => { setMenuOpen(false) }, [pathname])
+  useEffect(() => { if (!phone) setMenuOpen(false) }, [phone])
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false) }
+    window.addEventListener('keydown', onKey)
+    document.body.style.overflow = 'hidden' // the page behind the drawer shouldn't scroll
+    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
+  }, [menuOpen])
+  const waiting = usePosts({ status: 'pending' }).data?.length ?? 0
+  const narrow = collapsed && !phone // the drawer on a phone is never the narrow icon-only sidebar
 
   return (
-    <div className="layout">
-      <aside className={`sidebar${collapsed ? ' collapsed' : ''}`}>
+    <div className={`layout${menuOpen ? ' menu-open' : ''}`}>
+      <MobileBar onMenu={() => setMenuOpen(true)} />
+      <div className="drawer-backdrop" onClick={() => setMenuOpen(false)} />
+      <aside className={`sidebar${narrow ? ' collapsed' : ''}`} aria-label="Menu">
         <div className="sidebar-top">
           <Link to="/" className="logo-mark" title="BuildSocial"><LogoMark /></Link>
-          {!collapsed && <span className="logo-word">BuildSocial</span>}
-          <button className="collapse-btn" onClick={toggle} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+          {!narrow && <span className="logo-word">BuildSocial</span>}
+          <button className="collapse-btn" onClick={toggle} title={narrow ? 'Expand sidebar' : 'Collapse sidebar'}>
             <CollapseIcon />
           </button>
+        </div>
+        <div className="drawer-top">
+          <label className="drawer-search">
+            <SearchIcon />
+            <input type="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </label>
+          <Link to="/" className="bar-btn" title="New chat" aria-label="New chat"><ComposeIcon /></Link>
         </div>
         <NewChatLink />
         <NavItem to="/pipelines" icon={<SlidersIcon />} label="Pipelines" />
         <NavItem to="/scheduled" icon={<ClockIcon />} label="Scheduled" />
-        <NavItem to="/reviews" icon={<InboxIcon />} label="Reviews" />
+        <NavItem to="/reviews" icon={<InboxIcon />} label="Reviews" count={waiting} />
         <NavItem to="/brands" icon={<TagIcon />} label="Brands" />
         {me.is_admin && <NavItem to="/admin" icon={<UsersIcon />} label="Users" />}
-        <Recents />
+        <Recents search={search} />
         <UserBox me={me} />
         <ApiStatus />
       </aside>
-      <main className="content">
+      <main className={`content${TOP_LEVEL[pathname] ? ' top-level' : ''}`}>
         <Routes>
           <Route path="/" element={<Chat />} />
           <Route path="/chat/:conversationId" element={<Chat />} />
@@ -92,11 +121,65 @@ function Shell({ me }: { me: Me }) {
   )
 }
 
-function NavItem({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
+// The pages in the menu. On a phone the top bar shows their name, so the page's own heading is hidden (styles.css).
+const TOP_LEVEL: Record<string, string> = {
+  '/pipelines': 'Pipelines', '/scheduled': 'Scheduled', '/reviews': 'Reviews', '/brands': 'Brands', '/admin': 'Users',
+}
+
+/** The top bar's title and where "back" goes when there's no history (the page was opened directly). */
+function barFor(pathname: string): { title: string; parent: string } {
+  if (TOP_LEVEL[pathname]) return { title: TOP_LEVEL[pathname], parent: '/' }
+  const [first, , third] = pathname.split('/').filter(Boolean)
+  switch (first) {
+    case 'pipelines': case 'runs': return { title: 'Post build', parent: '/pipelines' }
+    case 'scheduled':
+      if (pathname === '/scheduled/new') return { title: 'New schedule', parent: '/scheduled' }
+      return third === 'edit'
+        ? { title: 'Edit schedule', parent: pathname.replace(/\/edit$/, '') }
+        : { title: 'Schedule', parent: '/scheduled' }
+    case 'posts': return { title: 'Post', parent: '/reviews' }
+    case 'new': return { title: 'New post', parent: '/' }
+    case 'brands':
+      if (pathname === '/brands/new') return { title: 'New brand', parent: '/brands' }
+      return third === 'edit'
+        ? { title: 'Edit brand', parent: pathname.replace(/\/edit$/, '') }
+        : { title: 'Brand', parent: '/brands' }
+    default: return { title: '', parent: '/' }
+  }
+}
+
+/** Phones only (hidden on wider screens by styles.css). Chat: ☰ · logo · new chat. Other pages: ‹ back · title. */
+function MobileBar({ onMenu }: { onMenu: () => void }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { pathname } = location
+  if (pathname === '/' || pathname.startsWith('/chat/')) {
+    return (
+      <header className="mobile-bar">
+        <button className="bar-btn" onClick={onMenu} aria-label="Open menu"><MenuIcon /></button>
+        <Link to="/" className="bar-logo"><LogoMark size={20} /><span>BuildSocial</span></Link>
+        <Link to="/" className="bar-btn" aria-label="New chat"><ComposeIcon /></Link>
+      </header>
+    )
+  }
+  const { title, parent } = barFor(pathname)
+  // Go back through the history if this tab has some; if the page was opened directly, go to its parent page.
+  const back = () => (location.key !== 'default' ? navigate(-1) : navigate(parent))
+  return (
+    <header className="mobile-bar">
+      <button className="bar-btn" onClick={back} aria-label="Back"><BackIcon /></button>
+      <span className="bar-title">{title}</span>
+      <span className="bar-btn" aria-hidden="true" />
+    </header>
+  )
+}
+
+function NavItem({ to, icon, label, count }: { to: string; icon: React.ReactNode; label: string; count?: number }) {
   return (
     <NavLink to={to} className="nav-item" title={label}>
       {icon}
       <span className="nav-label">{label}</span>
+      {!!count && <span className="nav-count">{count}</span>}
     </NavLink>
   )
 }
@@ -105,23 +188,47 @@ function NavItem({ to, icon, label }: { to: string; icon: React.ReactNode; label
 function NewChatLink() {
   const { pathname } = useLocation()
   return (
-    <Link to="/" className={`nav-item${pathname === '/' ? ' active' : ''}`} title="New chat">
+    <Link to="/" className={`nav-item new-chat${pathname === '/' ? ' active' : ''}`} title="New chat">
       <PlusIcon />
       <span className="nav-label">New chat</span>
     </Link>
   )
 }
 
-/** Recent chats, newest activity first. */
-function Recents() {
+/** Which day group a chat goes in, by when it last changed. */
+function dayGroup(updatedAt: string): string {
+  const startOfToday = new Date()
+  startOfToday.setHours(0, 0, 0, 0)
+  const t = new Date(updatedAt).getTime()
+  if (t >= startOfToday.getTime()) return 'Today'
+  if (t >= startOfToday.getTime() - 86_400_000) return 'Yesterday'
+  return 'Earlier'
+}
+
+/** Recent chats, newest activity first. On phones they're grouped by day (the group names are hidden on desktop). */
+function Recents({ search }: { search: string }) {
   const conversations = useConversations()
-  const list = conversations.data ?? []
-  if (list.length === 0) return <div className="recents" />
+  const q = search.trim().toLowerCase()
+  const list = (conversations.data ?? []).filter((c) => !q || c.title.toLowerCase().includes(q))
+  if (list.length === 0) {
+    return <div className="recents">{q && <div className="recents-empty">No chats match.</div>}</div>
+  }
+  const groups: [string, ConversationSummary[]][] = []
+  for (const c of list) {
+    const day = dayGroup(c.updated_at)
+    if (groups.at(-1)?.[0] !== day) groups.push([day, []])
+    groups.at(-1)![1].push(c)
+  }
   return (
     <div className="recents">
       <div className="recents-title">Recents</div>
-      {list.map((c) => (
-        <NavLink key={c.id} to={`/chat/${c.id}`} title={c.title}>{c.title}</NavLink>
+      {groups.map(([day, chats]) => (
+        <div key={day} className="recents-group">
+          <div className="recents-day">{day}</div>
+          {chats.map((c) => (
+            <NavLink key={c.id} to={`/chat/${c.id}`} title={c.title}>{c.title}</NavLink>
+          ))}
+        </div>
       ))}
     </div>
   )
@@ -130,6 +237,7 @@ function Recents() {
 /** Who is signed in, how much of their AI budget is used, and signing out. */
 function UserBox({ me }: { me: Me }) {
   const signOut = useSignOut()
+  const [sheet, setSheet] = useState(false)
   const { used_inr: used, limit_inr: limit } = me.usage
   const share = limit ? Math.min(used / limit, 1) : 0
   return (
@@ -139,9 +247,10 @@ function UserBox({ me }: { me: Me }) {
           ? <img className="avatar" src={me.picture} alt="" referrerPolicy="no-referrer" />
           : <span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span>}
         <span className="user-name">{me.name}</span>
-        <button className="link-btn small" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
+        <button className="link-btn small desktop-only" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
           Sign out
         </button>
+        <button className="bar-btn phone-only" onClick={() => setSheet(true)} aria-label="Account"><MoreIcon /></button>
       </div>
       <div className="usage" title="What your AI use has cost so far in this demo">
         {limit != null ? (
@@ -151,6 +260,9 @@ function UserBox({ me }: { me: Me }) {
           </>
         ) : <span>{rupees(used)} used · no limit</span>}
       </div>
+      <BottomSheet open={sheet} onClose={() => setSheet(false)} title={me.name} subtitle={me.email}>
+        <SheetItem onClick={() => signOut.mutate()} disabled={signOut.isPending}>Sign out</SheetItem>
+      </BottomSheet>
     </div>
   )
 }
