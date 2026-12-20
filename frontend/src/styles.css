@@ -60,10 +60,12 @@ select, input, textarea, button { font: inherit; color: inherit; }
 .sidebar.collapsed .nav-item { justify-content: center; padding: 0.6rem 0; }
 .sidebar.collapsed .nav-label, .sidebar.collapsed .recents, .sidebar.collapsed .api-status span:last-child { display: none; }
 
-.recents { margin-top: 1.4rem; display: flex; flex-direction: column; gap: 0.1rem; overflow-y: auto; min-height: 0; flex: 1; }
-.recents-title { color: var(--muted); font-size: 0.85rem; padding: 0 0.75rem 0.35rem; }
+/* The list scrolls when there are many chats; it keeps room for the title and about two chats on short screens. */
+.recents { margin-top: 1.4rem; display: flex; flex-direction: column; gap: 0.1rem; overflow-y: auto; min-height: 6rem; flex: 1; }
+.recents-title { color: var(--muted); font-size: 0.85rem; padding: 0 0.75rem 0.35rem; flex-shrink: 0; }
 .recents a {
-  display: block; padding: 0.4rem 0.75rem; border-radius: 10px; color: var(--text); text-decoration: none;
+  /* flex-shrink 0: without it the links (overflow hidden, for the "…") get squeezed and overlap */
+  display: block; flex-shrink: 0; padding: 0.4rem 0.75rem; border-radius: 10px; color: var(--text); text-decoration: none;
   font-size: 0.93rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .recents a:hover { background: color-mix(in srgb, var(--select) 55%, transparent); }
