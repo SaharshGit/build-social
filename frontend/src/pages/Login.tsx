@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAuthConfig, useGoogleSignIn } from '../api/hooks'
 import { ErrorBox, Loading } from '../components/common'
 import { LogoMark } from '../components/Icons'
+import { SOURCE_NOTE, SOURCE_URL } from '../lib/source'
 
 // The bits of Google Identity Services (accounts.google.com/gsi/client) this page uses.
 type GoogleId = {
@@ -68,6 +69,9 @@ export default function Login() {
         {scriptError && <p className="warn small">{scriptError}</p>}
         <p className="muted small login-note">
           Each person gets their own workspace, with an example brand to try, and up to ₹10 of AI use.
+        </p>
+        <p className="muted small login-source">
+          {SOURCE_NOTE}: <a href={SOURCE_URL} target="_blank" rel="noreferrer">source code</a>
         </p>
       </div>
     </div>

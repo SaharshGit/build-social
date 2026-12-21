@@ -26,6 +26,7 @@ import ReviewQueue from './pages/ReviewQueue'
 import Scheduled from './pages/Scheduled'
 import ScheduleDetail from './pages/ScheduleDetail'
 import ScheduleForm from './pages/ScheduleForm'
+import { SOURCE_NOTE, SOURCE_URL } from './lib/source'
 
 const COLLAPSE_KEY = 'buildsocial.sidebar.collapsed'
 
@@ -261,6 +262,10 @@ function UserBox({ me }: { me: Me }) {
         ) : <span>{rupees(used)} used · no limit</span>}
       </div>
       <BottomSheet open={sheet} onClose={() => setSheet(false)} title={me.name} subtitle={me.email}>
+        <a className="sheet-item" href={SOURCE_URL} target="_blank" rel="noreferrer">
+          <span className="sheet-item-label">Source code</span>
+          <span className="sheet-item-note">{SOURCE_NOTE}</span>
+        </a>
         <SheetItem onClick={() => signOut.mutate()} disabled={signOut.isPending}>Sign out</SheetItem>
       </BottomSheet>
     </div>
@@ -280,9 +285,10 @@ function ApiStatus() {
         : 'API unreachable'
   const dot = health.isLoading ? 'dot-wait' : state === 'ok' ? 'dot-ok' : 'dot-bad'
   return (
-    <div className="api-status" title={`${label} (checked every 15 seconds)`}>
-      <span className={`dot ${dot}`} />
-      <span>{label}</span>
+    <div className="api-status">
+      <span className={`dot ${dot}`} title={`${label} (checked every 15 seconds)`} />
+      <span title={`${label} (checked every 15 seconds)`}>{label}</span>
+      <a className="source-link" href={SOURCE_URL} target="_blank" rel="noreferrer" title={SOURCE_NOTE}>Source code</a>
     </div>
   )
 }

@@ -20,18 +20,23 @@ const STARTER: BrandDesign = {
 
 const lines = (text: string) => text.split('\n').map((x) => x.trim()).filter(Boolean)
 
-/** Load a Google Font so its name can be previewed in itself. */
+/** Load a Google Font so its name can be previewed in itself. It comes through our server (GET /fonts/css), so the
+ *  visitor's browser never contacts Google; we wait until typing pauses so half-typed names aren't fetched. */
 function useGoogleFont(family: string) {
   useEffect(() => {
-    const name = family.trim()
+    const name = family.trim().replace(/\s+/g, ' ')
     if (!name) return
-    const id = `gf-${name.replace(/\s+/g, '-')}`
+    const id = `gf-${name.replace(/ /g, '-')}`
     if (document.getElementById(id)) return
-    const link = document.createElement('link')
-    link.id = id
-    link.rel = 'stylesheet'
-    link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(name)}:wght@400;700&display=swap`
-    document.head.appendChild(link)
+    const timer = setTimeout(() => {
+      if (document.getElementById(id)) return
+      const link = document.createElement('link')
+      link.id = id
+      link.rel = 'stylesheet'
+      link.href = `/api/fonts/css?family=${encodeURIComponent(name)}`
+      document.head.appendChild(link)
+    }, 600)
+    return () => clearTimeout(timer)
   }, [family])
 }
 

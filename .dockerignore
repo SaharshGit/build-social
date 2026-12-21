@@ -1,0 +1,35 @@
+# What `docker build` never sends to the builder. Secrets first: images can be copied and inspected,
+# so .env files must never end up inside one (the containers get their settings at run time instead).
+**/.env
+**/*.env
+**/.env.*
+**/*.pem
+**/*credentials*.json
+**/*service-account*.json
+
+# Local data and outputs
+traces/
+research_cache/
+output/
+evals/
+data/
+backups/
+
+# Things the images build for themselves
+.git/
+.venv/
+**/__pycache__/
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/openapi.json
+
+# Not needed to run
+tests/
+docs/
+.claude/
+.vscode/
+# Top-level notes only: the agents' prompts (buildsocial/**/*.md) are needed.
+/CLAUDE.md
+/agent.md
+frontend/README.md
