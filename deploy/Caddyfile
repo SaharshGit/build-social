@@ -1,0 +1,48 @@
+# The web server in front of everything (Caddy). It gets and renews the HTTPS certificate by itself,
+# serves the React app, and passes /api/... on to the API container.
+#
+# BUILDSOCIAL_DOMAIN: the site's address, e.g. buildsocial.adec.in. Left unset it is "localhost", for trying
+# the production setup on this computer (Caddy then uses its own local certificate).
+
+{$BUILDSOCIAL_DOMAIN:localhost} {
+	encode zstd gzip
+
+	# The API: /api/brands goes to http://api:8000/brands. Caddy adds X-Forwarded-For/-Proto, so the
+	# API's logs show the visitor's real address and that they came over https.
+	handle_path /api/* {
+		reverse_proxy api:8000
+	}
+
+	# Built JS/CSS: the file names change whenever the contents do, so browsers may keep them for a year.
+	handle /assets/* {
+		root * /srv
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# The app's own fonts (same names across versions, so a month, not forever).
+	handle /fonts/* {
+		root * /srv
+		header Cache-Control "public, max-age=2592000"
+		file_server
+	}
+
+	# Everything else is the React app: real files (favicon) as they are, and any page address
+	# (/reviews, /posts/12, ...) gets index.html, whose router shows the right page. Always re-checked,
+	# so a new version reaches people on their next visit.
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	log
+}

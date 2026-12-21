@@ -1,0 +1,104 @@
+# BuildSocial in production: everything that runs on the server, and how the pieces connect.
+# (docker-compose.yml is the laptop one: just Postgres, for development.)
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Five containers on one private network; only Caddy is reachable from outside (ports 80 and 443):
+#
+#   internet ─▶ caddy ─┬─ /api/... ─▶ api ─┐
+#                      └─ the React app     ├─▶ postgres
+#                                 worker ───┘
+#   migrate: updates the database tables, then exits; api and worker wait for it.
+#
+# Settings come from .env.production (copy .env.production.example). Nothing secret is in this file or the images.
+
+# Its own project name: without it, Docker would treat this file and the laptop docker-compose.yml (same folder,
+# same "postgres" service, same "pgdata" volume) as one project, and a trial run would take over the dev database.
+name: buildsocial-prod
+
+x-app: &app
+  image: ${APP_IMAGE:-buildsocial-app:latest}
+  env_file: .env.production
+  environment:
+    # Built here from POSTGRES_PASSWORD, so the password is written in one place only.
+    DATABASE_URL: postgresql+asyncpg://buildsocial:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}@postgres:5432/buildsocial
+  volumes:
+    - appdata:/data # uploads and caches, only used if BUILDSOCIAL_STORAGE=local (production uses a GCS bucket)
+  restart: unless-stopped
+  logging: &logs
+    # Docker keeps container logs forever by default and they'd slowly fill the disk: at most 3 x 10 MB each.
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: buildsocial
+      POSTGRES_DB: buildsocial
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
+    volumes:
+      - pgdata:/var/lib/postgresql/data # the database itself; backed up nightly by deploy/backup.sh
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U buildsocial -d buildsocial"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logs
+    # No ports: only the api, worker and migrate containers can reach it.
+
+  migrate:
+    <<: *app
+    # The one service that builds the app image (api and worker run the same image; if all three built it,
+    # Docker would try to save it three times at once and fail).
+    build: { context: ., dockerfile: Dockerfile }
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    healthcheck: { disable: true }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    pull_policy: never # built by migrate above, not downloaded (the GCP step switches to a registry)
+    # The image's default command: uvicorn on port 8000, trusting Caddy's forwarded headers.
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    pull_policy: never
+    command: ["buildsocial", "worker"]
+    healthcheck: { disable: true } # it serves no web page to check
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  caddy:
+    image: ${WEB_IMAGE:-buildsocial-web:latest}
+    build:
+      context: .
+      dockerfile: web.Dockerfile
+      args:
+        SOURCE_COMMIT: ${SOURCE_COMMIT:-} # makes the "Source code" link point at this exact version
+    environment:
+      BUILDSOCIAL_DOMAIN: ${BUILDSOCIAL_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      - caddy_data:/data # the HTTPS certificates: keep them, or Let's Encrypt rate limits can bite
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+    logging: *logs
+
+# Docker keeps these on the server's disk across restarts and updates. On GCP, Docker's data folder lives
+# on its own persistent disk (set up in the GCP step), so they survive even if the server is rebuilt.
+volumes:
+  pgdata:
+  appdata:
+  caddy_data:
+  caddy_config:

@@ -43,11 +43,12 @@ Which model each agent uses, with prices, is set in [`models.yaml`](models.yaml)
 Two processes, in two terminals:
 
 ```bash
-uv run buildsocial api       # the web API: http://127.0.0.1:8000/docs
+uv run buildsocial api       # the web API (its docs: see below)
 uv run buildsocial worker    # does the slow work: processes queued runs
 ```
 
-Then, on the `/docs` page (or with any HTTP client):
+Then, on the API docs page (or with any HTTP client): sign in to the app as an admin, then open
+http://localhost:5173/api/docs. The docs and `/openapi.json` are for admins only.
 
 1. `GET /brands`: pick a brand id
 2. `POST /brands/{brand_id}/runs` with `{"topic": "...", "platform": "instagram"}`: returns a run id immediately (status `queued`)
@@ -86,6 +87,48 @@ All tests use fake models and a throwaway in-memory database: no API keys, no Do
 
 A typical run costs about ₹0.12–0.19 of Sarvam credit. Research calls Gemini only when it isn't cached: market research is shared per industry and market for a week, topic research is cached per brand for 7 days. `buildsocial spend` shows the recorded totals.
 
+## Deploying
+
+Production runs as five Docker containers on one server, described in `docker-compose.prod.yml`:
+
+| Container | What it does |
+|---|---|
+| `caddy` | the only one reachable from outside (ports 80/443): HTTPS (automatic certificates), the React app, and `/api/...` passed on to the API |
+| `api` | the FastAPI app |
+| `worker` | runs queued pipelines and due schedules |
+| `postgres` | the database (not reachable from outside) |
+| `migrate` | updates the database tables at each start, then exits |
+
+The images: `Dockerfile` (API, worker and migrations, with Chromium for the image renderer; runs as a non-root
+user) and `web.Dockerfile` (Caddy with the built frontend, config in `deploy/Caddyfile`). Neither contains any
+settings or secrets: those come from `.env.production` when the containers start.
+
+**Try it on your laptop** (https://localhost; the browser will warn about Caddy's local certificate):
+
+```bash
+cp .env.production.example .env.production     # fill it in; BUILDSOCIAL_DOMAIN=localhost, BUILDSOCIAL_STORAGE=local
+chmod 600 .env.production
+SOURCE_COMMIT=$(git rev-parse --short HEAD) docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+docker compose -f docker-compose.prod.yml --env-file .env.production ps      # all running, migrate "Exited (0)"
+docker compose -f docker-compose.prod.yml --env-file .env.production down    # stop (data is kept in Docker volumes)
+```
+
+It is a separate project (`buildsocial-prod`) from the development database in `docker-compose.yml`, so the two
+never touch each other. Google sign-in only works on origins listed in the OAuth client, so add
+`https://localhost` there to sign in on the trial.
+
+**On the server**, the same command with `BUILDSOCIAL_DOMAIN` set to the real domain (its DNS A record pointing at
+the server, ports 80 and 443 open) and `BUILDSOCIAL_STORAGE=gcs`. Add the domain to the OAuth client's authorised
+JavaScript origins. To update: `git pull`, then the same `up -d --build`; `migrate` updates the tables first.
+
+**Backups**: `deploy/backup.sh` dumps the database, checks the dump can be read, and uploads it to
+`gs://$BUILDSOCIAL_BACKUP_BUCKET/backups/`. Run it nightly from cron, and let the bucket delete dumps after 14 days
+(`deploy/backup-lifecycle.json`); both commands, and how to restore, are at the top of the script.
+`deploy/backup.sh ./backups` writes to a local folder instead.
+
+**Logs**: `docker compose -f docker-compose.prod.yml --env-file .env.production logs -f api worker` (each
+container keeps at most 30 MB).
+
 ## Project layout
 
 ```
@@ -99,6 +142,7 @@ buildsocial/
 ├── worker.py    background worker
 └── cli.py       the `buildsocial` command
 migrations/      database schema changes (Alembic)
+deploy/          production: Caddy config, database backup script
 examples/        test brand profiles (local test data, see below)
 evals/           eval cases, frozen research, test photos (evals/photos)
 docs/            architecture and roadmap

@@ -16,6 +16,7 @@ wiring from HTTP requests.
 import argparse
 import asyncio
 import json
+import os
 import sys
 import time
 from collections.abc import Callable
@@ -149,10 +150,13 @@ def main(argv: list[str] | None = None) -> int:
     cmp.add_argument("a", help="saved run: storage key (evals/results/...json) or local path")
     cmp.add_argument("b", help="saved run: storage key or local path")
 
-    api = commands.add_parser("api", help="run the web API (then open http://127.0.0.1:8000/docs)")
+    api = commands.add_parser("api", help="run the web API (admins: API docs at http://localhost:5173/api/docs)")
     api.add_argument("--host", default="127.0.0.1", help="127.0.0.1 = this laptop only (default)")
     api.add_argument("--port", type=int, default=8000)
     api.add_argument("--reload", action="store_true", help="restart automatically when code changes")
+    api.add_argument("--forwarded-allow-ips", default=os.environ.get("FORWARDED_ALLOW_IPS", "127.0.0.1"),
+                     help="addresses of the web server in front (Caddy) whose X-Forwarded-For/-Proto headers are "
+                          "trusted, so logs show visitors' real IPs and https; '*' when only Caddy can reach the API")
 
     wk = commands.add_parser("worker", help="process queued pipeline runs (started via the API) and start due schedules")
     wk.add_argument("--once", action="store_true", help="start due schedules, process at most one queued run, then exit")
@@ -173,7 +177,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "api":
             import uvicorn
 
-            uvicorn.run("buildsocial.api.app:app", host=args.host, port=args.port, reload=args.reload)
+            uvicorn.run("buildsocial.api.app:app", host=args.host, port=args.port, reload=args.reload,
+                        proxy_headers=True, forwarded_allow_ips=args.forwarded_allow_ips)
             return 0
         if args.command == "worker":
             return asyncio.run(run_worker(args))
