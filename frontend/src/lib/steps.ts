@@ -29,7 +29,12 @@ const REVISION: StepDef[] = [
   { key: 'feedback_check', label: 'Check', long: 'Check your requests were done' },
 ]
 
-export type RecordedStep = { agent: string; model: string; attempts: number; seconds: number; cost: number; currency: string }
+export type RecordedStep = {
+  agent: string; model: string; attempts: number; seconds: number
+  cost: number; currency: string  // as the model's price list gave it
+  cost_inr?: number  // what's shown
+  free_web_searches?: number  // searches inside the monthly free allowance, not charged
+}
 
 export type StepView = StepDef & { state: StepState; records: RecordedStep[] }
 
@@ -71,8 +76,9 @@ export function stepSeconds(v: StepView) {
   return v.records.reduce((t, r) => t + r.seconds, 0)
 }
 
+/** A step's cost in rupees. */
 export function stepCost(v: StepView) {
-  return v.records.reduce((t, r) => t + r.cost, 0)
+  return v.records.reduce((t, r) => t + (r.cost_inr ?? 0), 0)
 }
 
 /** Where a run came from, in words: "from chat “Monsoon post…”", "from the New post form"… ('' for old runs). */

@@ -61,8 +61,9 @@ models:
         cache_read: 0.03
         output: 2.50              # includes thinking tokens
       # First 5,000 search queries/month are free (shared across Gemini 3+), then
-      # $14 per 1,000 queries. Shown at the paid rate, so cost is overstated while
-      # inside the free allowance.
+      # $14 per 1,000 queries. Priced here at the paid rate; the app counts the first
+      # BUILDSOCIAL_FREE_WEB_SEARCHES (4,000) a month as free (see db/spend.py).
+      # CLI runs and traces still show the paid rate.
       per_1k_web_searches: 14
 
 # Which model each agent uses. "default" is used for any agent not listed.

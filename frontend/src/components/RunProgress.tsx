@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { Run } from '../api/client'
 import { isActive, useRun } from '../api/hooks'
 import { ErrorBox } from './common'
+import { pricedAs, rupees } from '../lib/format'
 
 type Step = { agent: string; model: string; attempts: number; seconds: number; cost: number; currency: string }
 
@@ -25,12 +26,6 @@ function stepLabel(agent: string): string {
   if (agent.startsWith('revision')) return 'Fixing what the reviewer found'
   if (agent.startsWith('review')) return 'Reviewing again'
   return agent
-}
-
-export function formatCost(cost: Record<string, number>): string {
-  const symbols: Record<string, string> = { INR: '₹', USD: '$' }
-  const parts = Object.entries(cost).map(([cur, amount]) => `${symbols[cur] ?? cur + ' '}${amount.toFixed(3)}`)
-  return parts.length ? parts.join(' + ') : '₹0'
 }
 
 /**
@@ -62,7 +57,7 @@ export default function RunProgress({ runId, onFinished }: { runId: string; onFi
         {r.status === 'done' && <span className="ok-text">✓ Done</span>}
         {r.status === 'failed' && <span className="bad-text">✗ Failed</span>}
         <span className="spacer" />
-        <span className="muted small">cost so far: {formatCost(r.cost)}</span>
+        <span className="muted small" title={pricedAs(r.cost)}>cost so far: {rupees(r.cost_inr, 3)}</span>
       </div>
       <ol className="steps">
         {steps.map((s, i) => (

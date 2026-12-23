@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 
 from buildsocial.agents.content import PLATFORM_RULES
+from buildsocial.db.spend import run_cost_inr, step_cost_inr
 from buildsocial.db.models import Asset, AssetKind, Brand, Conversation, Message, Post, Run, Schedule
 from buildsocial.schemas import BrandProfile, ContentPlan, PostBrief, PostDraft, Review
 
@@ -57,8 +58,11 @@ class RunOut(BaseModel):
     status: str  # queued -> running -> done / failed
     brief: dict[str, Any]
     current_step: str | None  # the step running now, e.g. "strategy"
-    steps: list[dict[str, Any]]  # finished steps: agent, model, attempts, seconds, cost, currency
-    cost: dict[str, float]  # totals so far, per currency
+    # finished steps: agent, model, attempts, seconds, cost and currency (as priced), cost_inr; and for research,
+    # web_searches and free_web_searches (inside the monthly allowance, so not charged)
+    steps: list[dict[str, Any]]
+    cost: dict[str, float]  # totals so far, per currency, as the models' price lists gave them
+    cost_inr: float  # the same total in rupees: what's shown, and what counts toward the spending limit
     error: str | None
     post_id: uuid.UUID | None  # set when done
     trigger: str | None  # chat / form / schedule; None for old runs
@@ -71,7 +75,9 @@ class RunOut(BaseModel):
     @classmethod
     def from_row(cls, r: Run, post_id: uuid.UUID | None = None) -> "RunOut":
         return cls(id=r.id, brand_id=r.brand_id, kind=r.kind, status=r.status, brief=r.brief,
-                   current_step=r.current_step, steps=r.steps, cost=r.cost, error=r.error, post_id=post_id,
+                   current_step=r.current_step, cost=r.cost, cost_inr=round(run_cost_inr(r), 6),
+                   steps=[{**st, "cost_inr": round(step_cost_inr(st), 6)} for st in r.steps],
+                   error=r.error, post_id=post_id,
                    trigger=r.trigger, conversation_id=r.conversation_id, schedule_id=r.schedule_id,
                    created_at=r.created_at, started_at=r.started_at, finished_at=r.finished_at)
 

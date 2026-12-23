@@ -176,15 +176,15 @@ async def test_costs_are_charged_in_rupees_and_then_block(browser, db_maker):
     c = await signed_in(browser, "friend@example.com")
     brand_id = await _friend_brand(c)
     run_id = (await c.post(f"/brands/{brand_id}/runs", json=BRIEF)).json()["id"]
-    async with db_maker() as db:  # the worker finishing a step that cost 9 cents
+    async with db_maker() as db:  # the worker finishing a step that cost 11 cents
         run = await run_ops.claim_next_run(db)
-        await run_ops.record_progress(db, run.id, "strategy", {"cost": 0.09, "currency": "USD"})
+        await run_ops.record_progress(db, run.id, "strategy", {"cost": 0.11, "currency": "USD"})
         await run_ops.finish_run(db, run.id, None)
         await db.commit()
         spend = (await db.execute(select(Spend))).scalar_one()
-        assert str(spend.ref_id) == run_id and spend.amount_inr == pytest.approx(7.65)  # at ₹85 a dollar
-    assert (await c.get("/auth/me")).json()["usage"]["used_inr"] == pytest.approx(7.65)
-    assert (await c.post(f"/brands/{brand_id}/runs", json=BRIEF)).status_code == 402  # 7.65 + 5 > 10
+        assert str(spend.ref_id) == run_id and spend.amount_inr == pytest.approx(9.9)  # at ₹90 a dollar
+    assert (await c.get("/auth/me")).json()["usage"]["used_inr"] == pytest.approx(9.9)
+    assert (await c.post(f"/brands/{brand_id}/runs", json=BRIEF)).status_code == 402  # 9.9 + 1 > 10
     # The admin has no limit.
     admin = await signed_in(browser, "admin@example.com")
     admin_brand = (await admin.post("/brands", json=profile("Admin cafe"))).json()["id"]
@@ -247,19 +247,19 @@ async def test_the_demo_has_a_total_budget(browser, db_maker, monkeypatch):
     browser.app.dependency_overrides[app_settings] = lambda: small
     friend = await signed_in(browser, "friend@example.com")
     admin = await signed_in(browser, "admin@example.com")
-    async with db_maker() as db:  # someone else has spent ₹8 of the ₹12 total; the admin's spending doesn't count
+    async with db_maker() as db:  # someone else has spent ₹11.5 of the ₹12 total; the admin's spending doesn't count
         other = Organization(name="Other", spend_limit_inr=10.0)
         db.add(other)
         await db.flush()
-        db.add(Spend(organization_id=other.id, kind="build", amount_inr=8.0, cost=8.0, currency="INR"))
+        db.add(Spend(organization_id=other.id, kind="build", amount_inr=11.5, cost=11.5, currency="INR"))
         db.add(Spend(organization_id=(await _org(db, "admin@example.com")).id, kind="build", amount_inr=50.0,
                      cost=50.0, currency="INR"))
         await db.commit()
     brand_id = await _friend_brand(friend)
-    refused = await friend.post(f"/brands/{brand_id}/runs", json=BRIEF)  # 8 + 5 > 12, though the friend spent ₹0
+    refused = await friend.post(f"/brands/{brand_id}/runs", json=BRIEF)  # 11.5 + 1 > 12, though the friend spent ₹0
     assert refused.status_code == 402 and "demo's budget is used up" in refused.json()["detail"]
     overview = (await admin.get("/admin/users")).json()
-    assert overview["total_used_inr"] == 8.0 and overview["total_limit_inr"] == 12.0
+    assert overview["total_used_inr"] == 11.5 and overview["total_limit_inr"] == 12.0
     admin_brand = (await admin.post("/brands", json=profile("Admin cafe"))).json()["id"]
     assert (await admin.post(f"/brands/{admin_brand}/runs", json=BRIEF)).status_code == 202  # admins: no limit
 

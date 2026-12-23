@@ -5,7 +5,10 @@
     BUILDSOCIAL_ADMIN_EMAILS      admins: may always sign in, see every user's spend, and have no spending limit
     BUILDSOCIAL_SPEND_LIMIT_INR   the most one person's model calls may cost in total (default 10)
     BUILDSOCIAL_TOTAL_LIMIT_INR   the most everyone's model calls together may cost (default 500; admins don't count)
-    BUILDSOCIAL_USD_INR           rupees per dollar, for models priced in dollars (default 85)
+    BUILDSOCIAL_USD_INR           rupees per dollar, for models priced in dollars (default 90)
+    BUILDSOCIAL_FREE_WEB_SEARCHES Gemini web searches a month the server counts as free (default 4000). Google gives
+                                  5,000 a month free per project; the rest is left for local development, which uses
+                                  the same project but which the server can't see
     BUILDSOCIAL_COOKIE_SECURE     1 (default): the session cookie is only sent over https. 0 for plain http.
 """
 
@@ -25,7 +28,8 @@ class Settings:
     admin_emails: frozenset[str] = field(default_factory=frozenset)
     spend_limit_inr: float = 10.0
     total_limit_inr: float = 500.0
-    usd_inr: float = 85.0
+    usd_inr: float = 90.0
+    free_web_searches: int = 4000
     cookie_secure: bool = True
     session_days: int = 7
 
@@ -50,6 +54,7 @@ def get_settings() -> Settings:
         admin_emails=_emails(env("BUILDSOCIAL_ADMIN_EMAILS")),
         spend_limit_inr=float(env("BUILDSOCIAL_SPEND_LIMIT_INR", "10")),
         total_limit_inr=float(env("BUILDSOCIAL_TOTAL_LIMIT_INR", "500")),
-        usd_inr=float(env("BUILDSOCIAL_USD_INR", "85")),
+        usd_inr=float(env("BUILDSOCIAL_USD_INR", "90")),
+        free_web_searches=int(env("BUILDSOCIAL_FREE_WEB_SEARCHES", "4000")),
         cookie_secure=env("BUILDSOCIAL_COOKIE_SECURE", "1").strip() != "0",
     )

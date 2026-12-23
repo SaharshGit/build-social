@@ -1576,6 +1576,8 @@ export interface components {
             cost: {
                 [key: string]: number;
             };
+            /** Cost Inr */
+            cost_inr: number;
             /** Error */
             error: string | null;
             /** Post Id */
@@ -1707,6 +1709,8 @@ export interface components {
             model_cost?: number | null;
             /** Currency */
             currency?: string | null;
+            /** Cost Inr */
+            cost_inr?: number | null;
             /**
              * References Usable
              * @default 0

@@ -28,7 +28,7 @@ async def create_run(
     conversation_id: uuid.UUID | None = None,
 ) -> Run:
     # Every way of starting a build comes through here (API, chat, schedules), so the limit is checked once.
-    await spend_ops.check(db, brand.organization_id, spend_ops.run_estimate(kind))
+    await spend_ops.check(db, brand.organization_id, spend_ops.run_estimate(kind, await spend_ops.build_estimate(db)))
     run = Run(brand_id=brand.id, kind=kind, brief=brief.model_dump(mode="json"), feedback=feedback,
               revises_post_id=revises_post_id, status=RunStatus.QUEUED, trigger=trigger,
               conversation_id=conversation_id)
@@ -101,13 +101,21 @@ async def record_progress(db: AsyncSession, run_id: uuid.UUID, label: str, summa
     if summary is None:
         run.current_step = label
     else:
+        searches = summary.get("web_searches", 0)
+        free = await spend_ops.free_searches(db, searches) if searches else 0
+        if free:  # inside this month's free allowance: those searches cost nothing
+            summary = {**summary, "free_web_searches": free,
+                       "cost": round(max(summary["cost"] - summary.get("search_cost", 0.0) * free / searches, 0.0), 6)}
+        # In rupees at today's rate, kept with the step so a later rate change can't make it disagree with `spend`.
+        summary = {**summary, "cost_inr": round(spend_ops.to_inr(summary["cost"], summary["currency"]), 6)}
         run.steps = [*run.steps, summary]  # new list: JSON columns only save when reassigned
         cost = dict(run.cost)
         cost[summary["currency"]] = round(cost.get(summary["currency"], 0.0) + summary["cost"], 6)
         run.cost = cost
         org_id = await spend_ops.org_of_brand(db, run.brand_id)
         if org_id is not None:
-            await spend_ops.charge(db, org_id, SpendKind.BUILD, run.id, summary["cost"], summary["currency"])
+            await spend_ops.charge(db, org_id, SpendKind.BUILD, run.id, summary["cost"], summary["currency"],
+                                   web_searches=searches)
     await db.flush()
 
 

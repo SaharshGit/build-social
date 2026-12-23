@@ -6,8 +6,8 @@ import { assetUrl, type Asset, type AssetKind, type Brand, type Style } from '..
 import {
   useAssets, useDeleteAsset, useReadAsset, useReadStyle, useStyle, useUpdateAsset, useUploadAsset,
 } from '../../api/hooks'
-import { formatCost } from '../RunProgress'
 import { ErrorBox, Loading } from '../common'
+import { pricedAs, rupees } from '../../lib/format'
 
 const KINDS: [AssetKind, string][] = [
   ['product', 'Product'], ['lifestyle', 'Lifestyle'], ['place', 'Place'], ['reference', 'Reference'],
@@ -126,7 +126,7 @@ function StyleBoard({ brand }: { brand: Brand }) {
         <h2>Style board</h2>
         {r && s.at && (
           <span className="muted small">
-            Read from {s.asset_ids.length} reference images · {formatCost({ [s.currency ?? 'USD']: s.model_cost ?? 0 })} · {new Date(s.at).toLocaleString()}
+            Read from {s.asset_ids.length} reference images · <span title={pricedAs({ [s.currency ?? 'USD']: s.model_cost ?? 0 })}>{rupees(s.cost_inr ?? 0, 3)}</span> · {new Date(s.at).toLocaleString()}
             {s.edited && ' · edited by you'}
           </span>
         )}

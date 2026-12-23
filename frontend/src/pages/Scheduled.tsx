@@ -45,7 +45,7 @@ export default function Scheduled() {
   )
 }
 
-function ScheduleRow({ s, brand, perBuild }: { s: Schedule; brand?: string; perBuild: Record<string, number> | null }) {
+function ScheduleRow({ s, brand, perBuild }: { s: Schedule; brand?: string; perBuild: number | null }) {
   const { setActive } = useScheduleActions(s.id)
   const platform = PLATFORM_LABELS[s.brief.platform] ?? s.brief.platform
   const meta: string[] = []

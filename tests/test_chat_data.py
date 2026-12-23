@@ -70,8 +70,8 @@ async def test_spend_and_runs(db_maker):
     async with db_maker() as db:
         org = await seed(db)
         r = await run_query(db, org, DataQuery(tool="spend"))
-        assert r["total_cost"] == {"INR": 2.5}  # the other organization's 9.0 isn't counted
-        assert r["per_brand"] == {"Brew House": {"INR": 1.5}, "Zerodha": {"INR": 1.0}}
+        assert r["total_cost_inr"] == 2.5  # the other organization's 9.0 isn't counted
+        assert r["per_brand_inr"] == {"Brew House": 1.5, "Zerodha": 1.0}
         r = await run_query(db, org, DataQuery(tool="run_stats", brand="Brew House"))
         assert r["total"] == 4 and r["by_status"]["failed"] == 1
         assert r["recent_failures"][0]["error"] == "LLMError: timeout"

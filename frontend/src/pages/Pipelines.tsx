@@ -4,9 +4,8 @@ import { Link, useSearchParams } from 'react-router'
 import type { Run } from '../api/client'
 import { isActive, useBrandNames, useConversations, useRuns, useSchedules } from '../api/hooks'
 import { ErrorBox, Loading } from '../components/common'
-import { formatCost } from '../components/RunProgress'
 import StepChain from '../components/StepChain'
-import { PLATFORM_LABELS, timeAgo } from '../lib/format'
+import { PLATFORM_LABELS, rupees, timeAgo } from '../lib/format'
 import { triggerText } from '../lib/steps'
 
 const FILTERS = [
@@ -82,7 +81,7 @@ function metaLine(run: Run, source: string): string {
   else if (run.status === 'running') parts.push(`started ${timeAgo(run.started_at ?? run.created_at)}`)
   else if (run.status === 'done') parts.push(`done ${timeAgo(run.finished_at)}${duration(run)}`)
   else if (run.status === 'failed') parts.push(`failed${run.error ? `: ${run.error.slice(0, 80)}` : ''}`)
-  if (Object.keys(run.cost).length) parts.push(isActive(run.status) ? `${formatCost(run.cost)} so far` : formatCost(run.cost))
+  if (Object.keys(run.cost).length) parts.push(isActive(run.status) ? `${rupees(run.cost_inr, 3)} so far` : rupees(run.cost_inr, 3))
   return parts.join(' · ')
 }
 
