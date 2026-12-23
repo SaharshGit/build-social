@@ -1,5 +1,6 @@
 // Schedules in words, always in India time (the only time zone schedules use for now).
 import type { Run, Schedule } from '../api/client'
+import { rupees } from './format'
 
 export const ZONE = 'Asia/Kolkata'
 export const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] // 0 = Monday
@@ -40,23 +41,17 @@ export function buildsPerMonth(repeat: string, weekdays: number[]): number {
   return repeat === 'once' ? 1 : (weekdays.length * 52) / 12
 }
 
-/** Average cost of one new-post build, per currency, from recent finished builds (null if none yet). */
-export function averageBuildCost(runs: Run[]): Record<string, number> | null {
+/** Average cost in rupees of one new-post build, from recent finished builds (null if none yet). */
+export function averageBuildCost(runs: Run[]): number | null {
   const done = runs.filter((r) => r.kind === 'pipeline' && r.status === 'done' && Object.keys(r.cost).length)
   if (!done.length) return null
-  const total: Record<string, number> = {}
-  for (const r of done) for (const [cur, v] of Object.entries(r.cost)) total[cur] = (total[cur] ?? 0) + v
-  return Object.fromEntries(Object.entries(total).map(([cur, v]) => [cur, v / done.length]))
+  return done.reduce((t, r) => t + r.cost_inr, 0) / done.length
 }
 
-/** "₹0.62 + $0.15": money to two decimals (cost lines elsewhere show three, for single runs). */
-export function money(cost: Record<string, number>): string {
-  const symbols: Record<string, string> = { INR: '₹', USD: '$' }
-  return Object.entries(cost).map(([cur, v]) => `${symbols[cur] ?? cur + ' '}${v.toFixed(2)}`).join(' + ')
-}
+/** "₹0.62": estimates to two decimals (cost lines elsewhere show three, for single runs). */
+export const money = (inr: number) => rupees(inr)
 
-export const times = (cost: Record<string, number>, n: number) =>
-  Object.fromEntries(Object.entries(cost).map(([cur, v]) => [cur, v * n]))
+export const times = (inr: number, n: number) => inr * n
 
 /** The latest build, in words: "building now", "last post: ready to post"… */
 export function lastResult(s: Schedule): string {

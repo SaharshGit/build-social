@@ -3,8 +3,7 @@ import { useEffect, useRef } from 'react'
 import { Link, useParams } from 'react-router'
 import { useBrandNames, useConversations, useRefreshAfterRun, useRun } from '../api/hooks'
 import { ErrorBox, Loading } from '../components/common'
-import { formatCost } from '../components/RunProgress'
-import { PLATFORM_LABELS, timeAgo } from '../lib/format'
+import { PLATFORM_LABELS, pricedAs, rupees, timeAgo } from '../lib/format'
 import { stepCost, stepSeconds, stepsFor, triggerText, type StepView } from '../lib/steps'
 
 const STATUS_LABEL: Record<string, string> = { queued: 'Queued', running: 'Running', done: 'Done', failed: 'Failed' }
@@ -73,7 +72,7 @@ export default function PipelineDetail() {
             <dt>Brief</dt>
             <dd>{topic} · {String(r.brief.goal ?? 'engagement')}</dd>
             <dt>Cost</dt>
-            <dd>{formatCost(r.cost)}{r.status === 'running' ? ' so far' : ''}</dd>
+            <dd title={pricedAs(r.cost)}>{rupees(r.cost_inr, 3)}{r.status === 'running' ? ' so far' : ''}</dd>
             <dt>When</dt>
             <dd>{new Date(r.started_at ?? r.created_at).toLocaleString()}</dd>
           </dl>
@@ -94,19 +93,27 @@ function VStep({ step }: { step: StepView }) {
       <span className="chain-dot" />
       <div>
         <div className="vstep-name">{step.long}</div>
-        <div className="vstep-detail">{detail(step)}</div>
+        <div className="vstep-detail" title={step.state === 'done' ? pricedAs(stepPrices(step)) : undefined}>{detail(step)}</div>
       </div>
     </li>
   )
 }
 
+/** A step's cost as the models' price lists gave it, per currency (for the hover text). */
+function stepPrices(s: StepView): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const r of s.records) out[r.currency] = (out[r.currency] ?? 0) + r.cost
+  return out
+}
+
 function detail(s: StepView): string {
   const models = [...new Set(s.records.map((r) => r.model))].join(', ')
   const attempts = s.records.reduce((t, r) => t + r.attempts, 0)
+  const freeSearches = s.records.reduce((t, r) => t + (r.free_web_searches ?? 0), 0)
   switch (s.state) {
     case 'done':
       return [models, `${stepSeconds(s).toFixed(1)}s`,
-              formatCost({ [s.records[0]?.currency ?? 'INR']: stepCost(s) }),
+              rupees(stepCost(s), 3), freeSearches ? `${freeSearches} free web searches` : '',
               attempts > s.records.length ? `${attempts} attempts` : ''].filter(Boolean).join(' · ')
     case 'running':
       return 'running now…'

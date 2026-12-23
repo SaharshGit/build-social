@@ -9,6 +9,13 @@ export function timeAgo(iso: string | null | undefined): string {
   return new Date(iso).toLocaleDateString()
 }
 
+/** Hover text for a cost: what the models' price lists said, before converting ("priced as $0.0075 + ₹0.280"). */
+export function pricedAs(cost: Record<string, number>): string {
+  const symbols: Record<string, string> = { INR: '₹', USD: '$' }
+  const parts = Object.entries(cost).map(([cur, v]) => `${symbols[cur] ?? cur + ' '}${v.toFixed(cur === 'USD' ? 4 : 3)}`)
+  return Object.keys(cost).some((cur) => cur !== 'INR') ? `priced as ${parts.join(' + ')}, dollars converted to rupees` : ''
+}
+
 export const PLATFORM_LABELS: Record<string, string> = { instagram: 'Instagram', linkedin: 'LinkedIn' }
 
 /** Split text into plain and highlighted parts, for every place a quote appears (case-insensitive). */
@@ -43,5 +50,5 @@ export function splitByQuotes(text: string, quotes: string[]): { text: string; m
   return parts
 }
 
-/** An amount in rupees, e.g. ₹3.10. */
-export const rupees = (amount: number) => `₹${amount.toFixed(2)}`
+/** An amount in rupees, e.g. ₹3.10. Every cost is shown in rupees; one run's costs use three decimals (₹0.955). */
+export const rupees = (amount: number, digits = 2) => `₹${amount.toFixed(digits)}`

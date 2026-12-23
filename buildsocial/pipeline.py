@@ -60,7 +60,7 @@ class StepRecord:
         return self.pricing.cost(self.result.usage)
 
     def summary(self) -> dict[str, Any]:
-        return {
+        out = {
             "agent": self.agent,
             "model": self.result.model,
             "attempts": self.result.attempts,
@@ -68,6 +68,10 @@ class StepRecord:
             "cost": round(self.cost, 6),
             "currency": self.pricing.currency,
         }
+        if self.result.usage.web_searches:  # the worker takes searches inside the free allowance off the cost
+            out["web_searches"] = self.result.usage.web_searches
+            out["search_cost"] = round(self.pricing.search_cost(self.result.usage), 6)
+        return out
 
 
 @dataclass

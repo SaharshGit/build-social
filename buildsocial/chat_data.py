@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from buildsocial.db import spend as spend_ops
 from buildsocial.db.models import Brand, Organization, Post, Run, RunStatus
 from buildsocial.schemas import BrandProfile, Platform
 
@@ -21,7 +22,7 @@ TOOLS_HELP = """\
 - count_posts: how many posts, per status (pending / approved / rejected). Filters: brand, status, platform, days.
 - list_posts: the most recent posts (up to 10) with brand, platform, status, topic, date. Filters: brand, status, platform, days.
 - run_stats: post-creation runs: how many, per status (queued / running / done / failed), average time, recent failures. Filters: brand, days.
-- spend: LLM cost of creating and revising posts, per currency and per brand. Filters: brand, days.
+- spend: LLM cost of creating and revising posts, in rupees, in total and per brand. Filters: brand, days.
 - brand_info: one brand's profile (description, audience, voice, pillars, products) and its post counts. Needs brand."""
 
 
@@ -93,15 +94,11 @@ async def run_query(db: AsyncSession, org: Organization, q: DataQuery) -> dict[s
 
     if q.tool == "spend":
         runs = list((await db.execute(runs_filter(select(Run)))).scalars())
-        total: dict[str, float] = {}
-        per_brand: dict[str, dict[str, float]] = {}
+        per_brand: dict[str, float] = {}
         for r in runs:
-            for currency, cost in (r.cost or {}).items():
-                total[currency] = total.get(currency, 0.0) + cost
-                pb = per_brand.setdefault(names[r.brand_id], {})
-                pb[currency] = pb.get(currency, 0.0) + cost
-        return {**scope, "runs": len(runs), "total_cost": _round(total),
-                "per_brand": {b: _round(c) for b, c in per_brand.items()},
+            per_brand[names[r.brand_id]] = per_brand.get(names[r.brand_id], 0.0) + spend_ops.run_cost_inr(r)
+        return {**scope, "runs": len(runs), "total_cost_inr": round(sum(per_brand.values()), 2),
+                "per_brand_inr": {b: round(c, 2) for b, c in per_brand.items()},
                 "note": "cost of creating and revising posts; chat replies are not included"}
 
     # brand_info
@@ -112,7 +109,3 @@ async def run_query(db: AsyncSession, org: Organization, q: DataQuery) -> dict[s
     return {"name": p.name, "industry": p.industry, "market": p.market, "description": p.description,
             "audience": p.audience, "voice": p.voice, "language": p.language, "content_pillars": p.content_pillars,
             "products": [x.name for x in p.products], "posts_by_status": dict(rows.all())}
-
-
-def _round(costs: dict[str, float]) -> dict[str, float]:
-    return {c: round(v, 2) for c, v in costs.items()}

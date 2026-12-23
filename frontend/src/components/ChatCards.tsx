@@ -6,14 +6,13 @@
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { isActive, useBrandNames, usePost, useRefreshAfterRun, useRun } from '../api/hooks'
-import { PLATFORM_LABELS } from '../lib/format'
+import { PLATFORM_LABELS, pricedAs, rupees } from '../lib/format'
 import { ErrorBox, Loading, StatusBadge } from './common'
 import FeedbackChecks, { latestChecks } from './FeedbackChecks'
 import Highlighted from './Highlighted'
 import PostImage from './PostImage'
 import PostActions from './PostActions'
 import StepChain from './StepChain'
-import { formatCost } from './RunProgress'
 
 export type Attachment = { type: string; id?: string; [key: string]: unknown }
 
@@ -61,7 +60,7 @@ function RunCard({ runId }: { runId: string }) {
         <div className="card-meta" style={{ marginBottom: '0.7rem' }}>
           <strong>{title} · {brandNames[r.brand_id] ?? 'Brand'} · {platform}</strong>
           <span className="spacer" />
-          <span>{formatCost(r.cost)}{isActive(r.status) ? ' so far' : ''}</span>
+          <span title={pricedAs(r.cost)}>{rupees(r.cost_inr, 3)}{isActive(r.status) ? ' so far' : ''}</span>
         </div>
         <StepChain run={r} />
         {r.status === 'queued' && <div className="muted small" style={{ marginTop: '0.5rem' }}>Waiting for the worker… (is <code>buildsocial worker</code> running?)</div>}

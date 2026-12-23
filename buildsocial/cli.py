@@ -27,6 +27,8 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from buildsocial.agents.content import ContentAgent, ContentInput
+from buildsocial.config import get_settings
+from buildsocial.db.spend import to_inr
 from buildsocial.harness.agent import AgentError, AgentResult
 from buildsocial.harness.llm.base import LLMError
 from buildsocial.harness.llm.registry import Pricing, get_client, resolve_model
@@ -264,7 +266,7 @@ async def run_agent(
             result = await agent.run(input, llm, tracer)
     except AgentError as e:
         # Failed runs still cost money: report it before the error is printed.
-        print(f"cost of failed run: {pricing.currency} {pricing.cost(e.usage):.4f}", file=sys.stderr)
+        print(f"cost of failed run: {_inr(pricing.cost(e.usage), pricing.currency)}", file=sys.stderr)
         raise
     finally:
         finish_tracer(tracer)
@@ -395,20 +397,25 @@ async def run_research(args: argparse.Namespace, brand: BrandProfile, brief: Pos
     return 0
 
 
+def _inr(cost: float, currency: str | None) -> str:
+    """"₹0.2833", plus the original when a model is priced in another currency: "₹6.9750 ($0.0775)"."""
+    inr = f"₹{to_inr(cost, currency):.4f}"
+    return inr if (currency or "INR").upper() == "INR" else f"{inr} ({'$' if currency.upper() == 'USD' else currency + ' '}{cost:.4f})"
+
+
 def print_steps(steps: list[StepRecord], research_origin: dict[str, str]) -> None:
     print("\nResearch: " + ", ".join(f"{layer} from {how}" for layer, how in research_origin.items()), file=sys.stderr)
     print("Steps:", file=sys.stderr)
-    totals: dict[str, float] = {}
+    total = 0.0
     for s in steps:
         print(
             f"  {s.agent:<16} [{s.result.model}] {s.result.attempts} attempt(s), {s.seconds:.1f}s, "
-            f"{s.pricing.currency} {s.cost:.4f}" + (f", {s.result.usage.web_searches} web searches"
-                                                   if s.result.usage.web_searches else ""),
+            f"{_inr(s.cost, s.pricing.currency)}" + (f", {s.result.usage.web_searches} web searches"
+                                                     if s.result.usage.web_searches else ""),
             file=sys.stderr,
         )
-        totals[s.pricing.currency] = totals.get(s.pricing.currency, 0.0) + s.cost
-    print("Total: " + (", ".join(f"{cur} {amount:.4f}" for cur, amount in totals.items()) or "nothing (all cached)"),
-          file=sys.stderr)
+        total += to_inr(s.cost, s.pricing.currency)
+    print(f"Total: ₹{total:.4f}" if steps else "Total: nothing (all cached)", file=sys.stderr)
 
 
 def print_review(review: Review, title: str) -> None:
@@ -570,14 +577,14 @@ def show_spend(args: argparse.Namespace) -> int:
         print("No recorded spend yet." + (f" (since {args.since})" if args.since else ""))
         return 0
     print(f"Recorded LLM spend{' since ' + args.since if args.since else ''} (from {store().location(TRACES_PREFIX)}/):\n")
-    by_currency: dict[str, float] = {}
+    total = 0.0
     for (currency, model), t in sorted(totals.items()):
         searches = f", {int(t['web_searches'])} web searches" if t["web_searches"] else ""
-        print(f"  {model:<26} {int(t['calls']):>4} calls{searches:<20}  {currency} {t['cost']:.4f}")
-        by_currency[currency] = by_currency.get(currency, 0.0) + t["cost"]
-    print("\n  Total: " + ", ".join(f"{cur} {amount:.4f}" for cur, amount in by_currency.items()))
-    print("\n  Note: Gemini searches are priced at the paid rate ($14/1,000), but the first 5,000 a month are free,")
-    print("  so Gemini spend is overstated while you're inside that allowance.")
+        print(f"  {model:<26} {int(t['calls']):>4} calls{searches:<20}  {_inr(t['cost'], currency)}")
+        total += to_inr(t["cost"], currency)
+    print(f"\n  Total: ₹{total:.4f}  (dollars at ₹{get_settings().usd_inr:g})")
+    print("\n  Note: these traces price Gemini searches at the paid rate ($14/1,000), but the first 5,000 a month are")
+    print("  free, so Gemini spend is overstated while you're inside that allowance.")
     return 0
 
 
@@ -642,7 +649,7 @@ def print_stats(result: AgentResult, elapsed: float, pricing: Pricing) -> None:
         f"\n[{result.model}] {result.attempts} attempt(s), {elapsed:.1f}s | "
         f"tokens: in {u.input_tokens}, cache read {u.cache_read_tokens}, cache write {u.cache_write_tokens}, "
         f"out {u.output_tokens} (reasoning {u.reasoning_tokens}){searches} | "
-        f"cost: {pricing.currency} {pricing.cost(u):.4f}",
+        f"cost: {_inr(pricing.cost(u), pricing.currency)}",
         file=sys.stderr,
     )
 

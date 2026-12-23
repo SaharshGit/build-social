@@ -134,6 +134,7 @@ class Spend(Base):
     amount_inr: Mapped[float] = mapped_column(Float)  # converted at the configured dollar rate
     cost: Mapped[float] = mapped_column(Float)  # as the model's price list gave it...
     currency: Mapped[str | None] = mapped_column(String(10))  # ...in this currency
+    web_searches: Mapped[int] = mapped_column(Integer, default=0, server_default="0")  # counted for the free allowance
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), server_default=func.now()
     )

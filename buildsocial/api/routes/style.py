@@ -18,6 +18,7 @@ from buildsocial import brand_style as style_ops
 from buildsocial.agents.brand_style import BrandStyle
 from buildsocial.api.deps import current_org, get_db, get_model_deps, get_store
 from buildsocial.db import brands as brand_ops
+from buildsocial.db.spend import to_inr
 from buildsocial.db.models import Brand, Organization
 from buildsocial.harness.agent import AgentError
 from buildsocial.harness.llm.base import LLMError
@@ -36,6 +37,7 @@ class StyleOut(BaseModel):
     at: str | None = None
     model_cost: float | None = None
     currency: str | None = None
+    cost_inr: float | None = None  # model_cost in rupees
     references_usable: int = 0  # right now
     references_excluded: list[dict[str, Any]] = []  # right now
     stale: bool = False  # the usable references changed since the last read
@@ -55,7 +57,9 @@ async def _brand(db: AsyncSession, org: Organization, brand_id: uuid.UUID) -> Br
 
 async def _out(db: AsyncSession, org: Organization, brand: Brand) -> StyleOut:
     view = await style_ops.style_view(db, org, brand)
-    return StyleOut(**(view["style"] or {}), references_usable=view["references_usable"],
+    style = view["style"] or {}
+    cost_inr = None if style.get("model_cost") is None else round(to_inr(style["model_cost"], style.get("currency")), 6)
+    return StyleOut(**style, cost_inr=cost_inr, references_usable=view["references_usable"],
                     references_excluded=view["references_excluded"], stale=view["stale"])
 
 

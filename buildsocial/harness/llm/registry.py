@@ -54,8 +54,11 @@ class Pricing(BaseModel):
             (usage.output_tokens, p.output),  # reasoning is already inside output_tokens
         ]
         tokens_cost = sum(tokens * (price or 0) for tokens, price in buckets) / 1_000_000
-        search_cost = usage.web_searches * (self.per_1k_web_searches or 0) / 1_000
-        return tokens_cost + search_cost
+        return tokens_cost + self.search_cost(usage)
+
+    def search_cost(self, usage: Usage) -> float:
+        """The part of cost() that is built-in web searches, at the paid rate."""
+        return usage.web_searches * (self.per_1k_web_searches or 0) / 1_000
 
 
 class ModelConfig(BaseModel):
