@@ -218,12 +218,98 @@ needs real email, the SPF and DMARC records change to the email provider's.
 
 Check (from the server; `dig` is in bind9-dnsutils): `dig +short A buildsocial.adec.in @8.8.8.8`
 
+## G9. First deploy (2026-12-24)
+
+On the server, from `main`:
+
+```bash
+gcloud compute ssh buildsocial-vm --zone=asia-south1-a --tunnel-through-iap
+cd /opt/buildsocial
+git clone https://github.com/SaharshGit/build-social.git .    # first time only; later: git pull
+deploy/fetch-env.sh
+SOURCE_COMMIT=$(git rev-parse --short HEAD) docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
+
+- The first build takes about 5–10 minutes on the server (Chromium for the image renderer is the slow part).
+  To keep it going if the SSH connection drops, run it with `nohup ... > deploy.log 2>&1 &` and watch the log.
+- Caddy got the certificate from Let's Encrypt by itself within seconds, once the DNS record pointed here.
+  It renews it automatically (the first one is valid until March 2027).
+- **Google sign-in** needed `https://buildsocial.adec.in` in the OAuth client's **Authorised JavaScript
+  origins**, and `adec.in` under **Google Auth Platform → Branding → Authorised domains**.
+- **Who can sign in:**
+  - Two settings decide it. The OAuth app is in **Testing** (Google Auth Platform → Audience), so only its
+    listed test users get past Google. And secret version 2 sets `BUILDSOCIAL_ALLOWED_EMAILS` to the admin only.
+  - To open sign-up to everyone: on Audience, click **Publish app**, then add a secret version with
+    `BUILDSOCIAL_ALLOWED_EMAILS=` empty (version 1 already has that), then `deploy/fetch-env.sh` and
+    `docker compose ... up -d`.
+- The first person to sign in as admin got a new workspace with the Brew House example brand (the database was
+  empty, so there was no default workspace to take over).
+
+Check from anywhere: `curl https://buildsocial.adec.in/api/health` should return `{"status":"ok","database":"ok"}`.
+
+## G10. Safety nets (2026-12-24)
+
+Three separate layers. A failure in one doesn't take out the others.
+
+**1. Nightly database backup** ([`deploy/backup.sh`](../deploy/backup.sh), cron on the server):
+
+```bash
+crontab -l     # on the server:  15 3 * * * cd /opt/buildsocial && deploy/backup.sh >> $HOME/backup.log 2>&1
+```
+
+- The server's clock is UTC, so 03:15 UTC = 08:45 IST.
+- It dumps Postgres, checks that the dump can be read, and uploads it to `gs://buildsocial-prod-0983313359/backups/`
+  as the server's identity. The bucket's lifecycle rule deletes dumps after 14 days.
+- See the results: `tail ~/backup.log` on the server, or `gcloud storage ls -l gs://buildsocial-prod-0983313359/backups/`.
+- Restoring is described at the top of the script.
+
+**2. Daily snapshot of the data disk** (the database plus the HTTPS certificates):
+
+```bash
+gcloud compute resource-policies create snapshot-schedule buildsocial-daily --region=asia-south1 \
+  --daily-schedule --start-time=21:30 --max-retention-days=7 \
+  --on-source-disk-delete=keep-auto-snapshots --storage-location=asia-south1
+gcloud compute disks add-resource-policies buildsocial-data --resource-policies=buildsocial-daily --zone=asia-south1-a
+```
+
+- GCP rounds the start to the hour: snapshots are taken from 21:00 UTC (02:30 IST), within a 4-hour window.
+  7 are kept, and they're kept even if the disk is deleted.
+- Snapshots store only changes, so they cost a few rupees a month.
+- See them: `gcloud compute snapshots list`. Restore by making a new disk from a snapshot
+  (`gcloud compute disks create … --source-snapshot=…`) and attaching it in place of `buildsocial-data`.
+- Backup vs snapshot: the dump is portable (another server, or Cloud SQL later). The snapshot is the fastest way
+  back if the whole disk or server is lost.
+
+**3. Uptime alert** (Cloud Monitoring, created in the console: Monitoring → Uptime checks):
+
+- `buildsocial health` checks `https://buildsocial.adec.in/api/health` every 5 minutes, from several regions.
+- The response must contain `"database":"ok"`, so a broken database alerts too.
+- The alert policy `buildsocial health uptime failure` emails the "BuildSocial admin email" channel.
+- In the console, the email channel and the content check didn't save. They were added afterwards:
+  `gcloud beta monitoring channels create --type=email …`, `gcloud alpha monitoring policies update …
+  --add-notification-channels=…`, and `gcloud monitoring uptime update … --matcher-content='"database":"ok"'`.
+  Check that `gcloud alpha monitoring policies list` shows 1 channel.
+- Free within Monitoring's free allowance.
+
+## G11. Live tests (2026-12-24)
+
+All on https://buildsocial.adec.in, signed in as the admin:
+
+| Test | Result |
+|---|---|
+| Real Google sign-in through Caddy over https | works. The admin lands with the Users page and "no limit". |
+| A text post: worker → research (Gemini with web search) → writing (Sarvam, DeepSeek) → review | done, no errors |
+| An image post: design → render with Chromium on the server → check | done. `image-1.png` is in the bucket. |
+| Files in the production bucket | `research_cache/`, `traces/`, `fonts/`, `brands/…/posts/…/image-1.png`, `backups/` |
+
+The second post reused the saved market research ("Market" step hollow), so it cost nothing.
+
+Found on the way, to fix in the app (not the deployment):
+- Cost display mixes ₹ and $. Gemini web searches are counted at the paid rate even inside Google's free 5,000
+  a month (one fresh-research run showed ₹6.89; the real cost was about ₹0.35).
+- "Create an Instagram post" can pick a text-only format, and a follow-up "add a graphic" can't change it.
+
 ## Still to do
 
-- **G9 First deploy:** clone the repo into `/opt/buildsocial`, fetch the settings, `docker compose up`. Caddy then
-  gets the HTTPS certificate. Also add `https://buildsocial.adec.in` to the OAuth client's origins.
-- **G10 Safety nets:** the nightly backup cron job, daily snapshots of the data disk, and an uptime check on
-  `/api/health` that emails when the site is down.
-- **G11 Tests left for the server:** real Google sign-in, one pipeline run, files reaching the bucket.
 - **Step 4 CI/CD:** Cloud Build builds and tests every push to `main`, stores the images in Artifact Registry,
   and deploys them to the server.
